@@ -1,0 +1,40 @@
+services:
+  - type: web
+    name: sprout-perps-testnet
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /healthz
+    envVars:
+      - key: SPROUT_RENDER_ROLE
+        value: trade
+      - key: SPROUT_OPS_INTERNAL_TOKEN
+        generateValue: true
+      - key: SPROUT_OPS_DATABASE_URL
+        fromDatabase:
+          name: sprout-perps-mvp
+          property: connectionString
+
+  - type: web
+    name: sprout-perps-admin
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /healthz
+    envVars:
+      - key: SPROUT_RENDER_ROLE
+        value: admin
+      - key: SPROUT_OPS_INTERNAL_TOKEN
+        generateValue: true
+      - key: SPROUT_OPS_AUTH_KEY
+        sync: false
+      - key: SPROUT_OPS_DATABASE_URL
+        fromDatabase:
+          name: sprout-perps-mvp
+          property: connectionString
+
+databases:
+  - name: sprout-perps-mvp
+    plan: free
+    region: singapore
+    ipAllowList: []

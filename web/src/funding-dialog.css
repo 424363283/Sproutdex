@@ -1,0 +1,33 @@
+.sprout-funding-modal .ant-modal-header { margin-bottom: 16px; }
+.sprout-funding-modal .ant-modal-title { color: var(--text); }
+.funding-form, .funding-history { display: grid; gap: 12px; }
+.funding-intro { display: flex; align-items: center; gap: 12px; }
+.funding-intro p, .funding-secondary, .funding-history-tools p { margin-block: 4px 0; color: var(--muted); }
+.funding-emblem {
+  display: grid; place-items: center; flex: 0 0 40px; height: 40px;
+  border-radius: 12px; color: var(--accent-strong); background: var(--accent-surface);
+}
+.funding-details { padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; margin: 0; }
+.funding-details div { display: grid; grid-template-columns: minmax(68px, auto) minmax(0, 1fr); gap: 8px; align-items: start; padding: 4px 0; }
+.funding-details dt { color: var(--muted); }
+.funding-details dd { text-align: end; margin: 0; overflow-wrap: anywhere; }
+.funding-fee-breakdown strong { color: var(--accent-strong); font-family: var(--numeric-font); }
+.funding-form label { font-weight: 600; }
+.funding-form input { font-family: var(--numeric-font); }
+.funding-actions { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.funding-actions .ant-btn-primary { flex: 1; min-width: max-content; }
+.funding-history-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.funding-history-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.funding-steps {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px;
+  margin: 0; padding: 0; list-style: none; color: var(--muted); text-align: center; font-size: var(--type-caption);
+}
+.funding-steps li { padding: 7px 2px; border-top: 2px solid var(--line); }
+.funding-steps li[data-done=true] { color: var(--accent-strong); border-color: var(--accent); }
+.funding-history-list { display: grid; gap: 8px; list-style: none; padding: 0; margin: 0; max-height: min(50vh, 440px); overflow: auto; }
+.funding-history-list li { border: 1px solid var(--line); border-radius: 8px; padding: 9px; }
+.funding-history-list li div { display: flex; align-items: center; justify-content: space-between; gap: 5px; flex-wrap: wrap; }
+.funding-history-list li div:first-child { margin-bottom: 6px; }
+.funding-history-list li span:not(.ant-tag), .funding-identifiers { color: var(--muted); }
+.funding-identifiers { margin-top: 4px; font-family: var(--numeric-font); }
+.funding-history .ant-tag { margin-inline-end: 0; }

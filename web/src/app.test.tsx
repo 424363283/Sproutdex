@@ -1,0 +1,438 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from './app';
+import type { Mode } from './types';
+
+vi.mock('./chart', () => ({ PriceChart: () => <div>价格图表</div> }));
+vi.mock('./hyperliquid', async importOriginal => {
+  const live = await importOriginal<typeof import('./hyperliquid')>();
+  return {
+    ...live,
+    signIn: vi.fn(async () => ({})),
+    sendOrder: vi.fn(async () => { throw new TypeError('connection dropped'); }),
+    fetchOrderStatus: vi.fn(async () => ({ status: 'unknownOid' })),
+    fetchLeverage: vi.fn(async () => ({ leverage: { type: 'cross', value: 5 }, availableToTrade: ['0', '0'] })),
+    fetchFundingBalances: vi.fn(async () => ({ balances: [] })),
+    fetchAccountAbstraction: vi.fn(async () => 'disabled'),
+    fetchTradeFees: vi.fn(async () => ({ taker: '0.00045', maker: '0.00015' })),
+    setLeverage: vi.fn(async () => {}),
+  };
+});
+
+class FakeSocket {
+  static OPEN = 1;
+  static sockets: FakeSocket[] = [];
+  readyState = FakeSocket.OPEN;
+  onopen?: () => void;
+  onmessage?: (event: { data: string }) => void;
+  onclose?: () => void;
+  constructor(readonly url: string) { FakeSocket.sockets.push(this); }
+  send() {}
+  close() { this.readyState = 3; this.onclose?.(); }
+  emit(message: unknown) { this.onmessage?.({ data: JSON.stringify(message) }); }
+}
+
+let host: HTMLDivElement;
+let root: ReturnType<typeof createRoot>;
+const user = '0x1111111111111111111111111111111111111111';
+
+async function load(mode: Mode) {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => url === '/v1/markets'
+    ? Response.json({ mode, markets: [{ symbol: 'BTC', assetId: 3, szDecimals: 5, maxLeverage: 40 }] })
+    : url === '/v1/trading-config' ? Response.json({ mode, serviceFee: null }) : Response.json([])));
+  await act(async () => { root.render(<App />); });
+  const socket = FakeSocket.sockets.find(s => String(s.url).includes('/v1/ws'))!;
+  await act(async () => {
+    socket.emit({ type: 'status', symbol: 'BTC', data: { stale: false }, ts: Date.now() });
+    socket.emit({ type: 'book', symbol: 'BTC', data: { coin: 'BTC', time: Date.now(), levels: [
+      [{ px: '63000', sz: '1', n: 1 }], [{ px: '63001', sz: '1', n: 1 }],
+    ] }, ts: Date.now() });
+  });
+  return socket;
+}
+
+async function click(text: string, within = host as HTMLElement) {
+  const element = [...within.querySelectorAll<HTMLElement>('button, [role="tab"], label:has(input[type="radio"])')]
+    .find(control => control.getAttribute('aria-label') === text || control.textContent?.replace(/\s+/g, ' ').trim() === text);
+  expect(element, text).toBeTruthy();
+  const target = element!.querySelector<HTMLInputElement>('input[type="radio"]') ?? element!;
+  expect(target.matches(':disabled, [aria-disabled="true"]'), text + ' disabled').toBe(false);
+  await act(async () => { target.click(); });
+}
+
+async function input(label: string, value: string) {
+  const element = host.querySelector<HTMLInputElement>('input[aria-label="' + label + '"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(element, value);
+    element.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('WebSocket', FakeSocket);
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(prefers-reduced-motion: reduce)',
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  FakeSocket.sockets = [];
+  sessionStorage.clear();
+  localStorage.removeItem('vector-perps.workspace.v2');
+  localStorage.removeItem('vector-perps.workspace.v3');
+  localStorage.removeItem('vector-perps.workspace.v4');
+  localStorage.removeItem('vector-perps.workspace.v5');
+  localStorage.removeItem('vector-perps.workspace.v6');
+  localStorage.removeItem('sprout.market-strip.v1');
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+});
+
+afterEach(async () => {
+  await act(async () => { root.unmount(); });
+  host.remove();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe('trading desk', () => {
+  it('defaults to market and lets a zero-balance user adjust a percentage and inspect leverage', async () => {
+    await load('mainnet');
+    const ticket = host.querySelector<HTMLElement>('#order-form')!;
+    const types = [...ticket.querySelectorAll('.order-types .ant-segmented-item-label')].map(el => el.textContent);
+    expect(types).toEqual(['市价', '限价']);
+    expect(ticket.querySelector('.order-types .ant-segmented-item-selected')?.textContent).toContain('市价');
+    expect(ticket.querySelector('input[aria-label="价格"]')).toBeNull();
+    expect(ticket.querySelector('input[aria-label="最大滑点"]')).toBeNull();
+    expect(ticket.textContent).not.toContain('IOC 限价保护');
+    expect(ticket.querySelector('.ticket-summary')?.textContent).toContain('预估 0% / 上限 0.50%');
+    const slider = ticket.querySelector<HTMLElement>('[role=slider][aria-label="下单比例"]')!;
+    expect(slider.tabIndex).toBe(0);
+    await act(async () => { slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', keyCode: 35, bubbles: true })); });
+    expect(slider.getAttribute('aria-valuenow')).toBe('100');
+    const percent = ticket.querySelector<HTMLInputElement>('input[aria-label="下单比例百分数"]')!;
+    await input('下单比例百分数', '1000');
+    expect(percent.value).toBe('100');
+    await input('下单比例百分数', '７５％');
+    expect(percent.value).toBe('75');
+    expect(slider.getAttribute('aria-valuenow')).toBe('75');
+    await input('下单比例百分数', '-10');
+    expect(percent.value).toBe('0');
+    expect(slider.getAttribute('aria-valuenow')).toBe('0');
+    expect(ticket.querySelector<HTMLInputElement>('input[aria-label="数量"]')?.value).toBe('');
+    await click('调整保证金模式和杠杆', ticket);
+    await act(async () => { await vi.dynamicImportSettled(); });
+    const dialog = document.querySelector<HTMLElement>('[role=dialog]')!;
+    expect(dialog.textContent).toContain('全仓');
+    expect(dialog.querySelector('input[aria-label="杠杆倍数"]')).toBeTruthy();
+    expect(host.querySelector('.equity-panel')?.textContent).toMatch(/账户权益.*现货.*合约概览.*维持保证金.*全仓账户杠杆/);
+  });
+
+  it('shows market metrics in a fixed order even with an older saved layout', async () => {
+    localStorage.setItem('sprout.market-strip.v1', JSON.stringify(['funding', 'market', 'last']));
+    await load('demo');
+    const strip = host.querySelector('.market-strip')!;
+    const order = Array.from(strip.querySelectorAll<HTMLElement>('[data-market-module]'), el => el.dataset.marketModule);
+    expect(order).toEqual(['market', 'last', 'mark', 'oracle', 'change', 'volume', 'interest', 'funding']);
+    expect(Array.from(strip.querySelectorAll('button'))).toEqual([strip.querySelector('.market-trigger')]);
+  });
+
+  it('migrates a taller order rail with positions directly beneath the plots', async () => {
+    vi.stubGlobal('innerWidth', 1441);
+    localStorage.setItem('vector-perps.workspace.v2', JSON.stringify({
+      wide: [
+        { i: 'chart', x: 0, y: 0, w: 27, h: 23 },
+        { i: 'book', x: 27, y: 0, w: 10, h: 23 },
+        { i: 'order', x: 37, y: 0, w: 11, h: 36 },
+      ],
+    }));
+    await load('demo');
+    const migrated = JSON.parse(localStorage.getItem('vector-perps.workspace.v6')!).wide;
+    expect(migrated).toEqual(expect.arrayContaining([
+      expect.objectContaining({ i: 'chart', y: 0, h: 23 }),
+      expect.objectContaining({ i: 'book', y: 0, h: 23 }),
+      expect.objectContaining({ i: 'order', x: 37, y: 0, h: 36 }),
+      expect.objectContaining({ i: 'portfolio', x: 0, y: 23, w: 37, h: 26 }),
+    ]));
+    expect(host.querySelector('[data-workspace-panel="portfolio"] #portfolio button.workspace-grip')).toBeTruthy();
+  });
+
+  it('aligns a previously saved docked order rail and expands the default holdings panel', async () => {
+    vi.stubGlobal('innerWidth', 1441);
+    localStorage.setItem('vector-perps.workspace.v3', JSON.stringify({
+      wide: [
+        { i: 'chart', x: 0, y: 0, w: 27, h: 28 },
+        { i: 'book', x: 27, y: 0, w: 10, h: 28 },
+        { i: 'order', x: 37, y: 0, w: 10, h: 38 },
+        { i: 'portfolio', x: 0, y: 28, w: 37, h: 10 },
+      ],
+    }));
+    await load('demo');
+    const migrated = JSON.parse(localStorage.getItem('vector-perps.workspace.v6')!).wide;
+    expect(migrated).toEqual(expect.arrayContaining([
+      expect.objectContaining({ i: 'chart', h: 25 }),
+      expect.objectContaining({ i: 'book', h: 25 }),
+      expect.objectContaining({ i: 'order', x: 37, w: 11, h: 38 }),
+      expect.objectContaining({ i: 'portfolio', y: 25, h: 26 }),
+    ]));
+  });
+
+  it('upgrades the preceding layout to 520px without shrinking its chart', async () => {
+    vi.stubGlobal('innerWidth', 1441);
+    localStorage.setItem('vector-perps.workspace.v4', JSON.stringify({
+      wide: [
+        { i: 'chart', x: 0, y: 0, w: 27, h: 25 },
+        { i: 'book', x: 27, y: 0, w: 10, h: 25 },
+        { i: 'order', x: 37, y: 0, w: 11, h: 38 },
+        { i: 'portfolio', x: 0, y: 25, w: 37, h: 13 },
+      ],
+    }));
+    await load('demo');
+    const height = (id: string) => host.querySelector<HTMLElement>(`[data-workspace-panel="${id}"]`)?.style.height;
+    expect(height('chart')).toBe('500px');
+    expect(height('portfolio')).toBe('520px');
+  });
+
+  it('reduces the old default height and matching docked rail but keeps their saved positions', async () => {
+    vi.stubGlobal('innerWidth', 1441);
+    localStorage.setItem('vector-perps.workspace.v5', JSON.stringify({
+      wide: [
+        { i: 'chart', x: 0, y: 0, w: 27, h: 25 },
+        { i: 'book', x: 27, y: 0, w: 10, h: 25 },
+        { i: 'order', x: 37, y: 0, w: 11, h: 61 },
+        { i: 'portfolio', x: 0, y: 25, w: 37, h: 36 },
+      ],
+    }));
+    await load('demo');
+    const migrated = JSON.parse(localStorage.getItem('vector-perps.workspace.v6')!).wide;
+    expect(migrated).toEqual(expect.arrayContaining([
+      expect.objectContaining({ i: 'chart', y: 0, h: 25 }),
+      expect.objectContaining({ i: 'order', x: 37, y: 0, h: 51 }),
+      expect.objectContaining({ i: 'portfolio', y: 25, h: 26 }),
+    ]));
+    expect(host.querySelector<HTMLElement>('[data-workspace-panel="portfolio"]')?.style.height).toBe('520px');
+  });
+
+  it('switches book views and keeps the chosen side when returning from recent trades', async () => {
+    await load('demo');
+    const book = host.querySelector<HTMLElement>('#orderbook-panel')!;
+    expect(book.querySelector('.ask-side[data-reversed]')).toBeTruthy();
+    expect(book.querySelectorAll('.book-view-switch input[type="radio"]')).toHaveLength(3);
+    expect(book.querySelector('.book-view-switch')?.textContent).not.toContain('买卖并排');
+    await click('仅买盘', book);
+    expect(book.querySelector('.ask-side')).toBeNull();
+    await click('仅卖盘', book);
+    expect(book.querySelector('.bid-side')).toBeNull();
+    await click('最近成交', book);
+    expect(book.querySelector('.depth-toolbar')).toBeNull();
+    await click('订单簿', book);
+    expect(book.querySelector('.bid-side')).toBeNull();
+    const ask = book.querySelector<HTMLButtonElement>('.ask-side .depth-row')!;
+    await act(async () => { ask.click(); });
+    expect(host.querySelector<HTMLInputElement>('input[aria-label="价格"]')?.value).toBe('63001');
+  });
+
+  it('restores the default grid after moving a panel with the keyboard', async () => {
+    await load('demo');
+    const book = host.querySelector<HTMLElement>('[data-workspace-panel="book"]')!;
+    const grip = book.querySelector('button.workspace-grip')!;
+    const initial = book.style.transform;
+    await act(async () => { grip.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })); });
+    expect(book.style.transform).not.toBe(initial);
+    await act(async () => { grip.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    expect(book.style.transform).toBe(initial);
+  });
+
+  it('pauses public market data while hidden and reconnects without retaining a stale book', async () => {
+    const visibility = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const emitVisibility = () => document.dispatchEvent(new Event('visibilitychange'));
+    try {
+      const socket = await load('demo');
+      const status = host.querySelector('.statusbar')!;
+      expect(status.textContent).toContain('行情已连接');
+
+      visibility.mockReturnValue(true);
+      await act(async () => { emitVisibility(); });
+      expect(socket.readyState).toBe(3);
+      expect(status.textContent).toContain('等待行情');
+      expect(FakeSocket.sockets).toHaveLength(1);
+
+      visibility.mockReturnValue(false);
+      await act(async () => { emitVisibility(); });
+      expect(FakeSocket.sockets).toHaveLength(2);
+      expect(status.textContent).toContain('等待行情');
+      await act(async () => {
+        const resumed = FakeSocket.sockets.at(-1)!;
+        resumed.emit({ type: 'status', symbol: 'BTC', data: { stale: false } });
+        resumed.emit({ type: 'book', symbol: 'BTC', data: { coin: 'BTC', time: Date.now(), levels: [
+          [{ px: '65000', sz: '1', n: 1 }], [{ px: '65001', sz: '1', n: 1 }],
+        ] } });
+      });
+      expect(status.textContent).toContain('行情已连接');
+      expect(host.querySelector('.bid-side')?.textContent).toContain('65,000.00');
+    } finally {
+      visibility.mockRestore();
+    }
+  });
+
+  it('uses the newest book for a market order before the next UI batch', async () => {
+    const socket = await load('demo');
+    await click('启动模拟交易');
+    await click('市价');
+    await input('数量', '0.001');
+    await import('./account-table');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    await act(async () => {
+      socket.emit({ type: 'book', symbol: 'BTC', data: { coin: 'BTC', time: Date.now(), levels: [
+        [{ px: '65000', sz: '1', n: 1 }], [{ px: '65001', sz: '1', n: 1 }],
+      ] } });
+    });
+    expect(host.querySelector('.ask-side')?.textContent).toContain('63,001.00');
+    await click('提交做多单');
+    vi.useRealTimers();
+    await act(async () => { await vi.dynamicImportSettled(); });
+    expect(host.querySelector('tbody')?.textContent).toContain('65,001.00');
+  });
+
+  it('opens and closes a simulated position and places and cancels a resting limit order', async () => {
+    await load('demo');
+    await click('启动模拟交易');
+    await click('市价');
+    await input('数量', '0.001');
+    await click('提交做多单');
+    expect(host.textContent).toContain('模拟成交 · 0.001 BTC');
+    await act(async () => { await import('./account-table'); });
+    expect(host.querySelector('tbody')?.textContent).toContain('0.001');
+    const position = host.querySelector('button[aria-label="调整保证金模式和杠杆"]');
+    expect(position).toBeTruthy();
+
+    await click('卖出 / 做空');
+    const reduce = host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    await act(async () => { reduce.click(); });
+    await click('提交只减仓单');
+    expect(host.textContent).toContain('暂无持仓');
+
+    await click('买入 / 做多');
+    await act(async () => { reduce.click(); });
+    await click('限价');
+    await input('价格', '62000');
+    await click('提交做多单');
+    await click('当前委托 1');
+    expect(host.querySelector('tbody')?.textContent).toContain('62,000.00');
+    await click('撤单');
+    expect(host.textContent).toContain('暂无委托');
+  });
+
+  it('puts detected wallets first and exposes official installation links for the other supported wallets', async () => {
+    const request = vi.fn();
+    const trust = { request, isMetaMask: true, isTrustWallet: true };
+    const bitget = { request };
+    vi.stubGlobal('ethereum', trust);
+    vi.stubGlobal('bitkeep', { ethereum: bitget });
+    await load('testnet');
+    await click('连接钱包');
+    await act(async () => { await vi.dynamicImportSettled(); });
+
+    const dialog = document.querySelector<HTMLElement>('[role=dialog]')!;
+    const rows = () => [...dialog.querySelectorAll('.wallet-option')];
+    const labels = () => rows().map(row => row.getAttribute('aria-label'));
+    expect(labels()).toEqual([
+      'Trust Wallet', 'Bitget Wallet', '安装 MetaMask', '安装 Rainbow', '安装 OKX Wallet',
+    ]);
+    expect(rows().filter(row => row.getAttribute('data-installed') === 'true')).toHaveLength(2);
+    expect(dialog.querySelector('[aria-label="安装 OKX Wallet"]')?.getAttribute('href')).toBe('https://web3.okx.com/download');
+    expect(request).not.toHaveBeenCalled();
+
+    await act(async () => {
+      vi.stubGlobal('okxwallet', { request });
+      window.dispatchEvent(new Event('ethereum#initialized'));
+    });
+    expect(labels()).toEqual([
+      'Trust Wallet', 'OKX Wallet', 'Bitget Wallet', '安装 MetaMask', '安装 Rainbow',
+    ]);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('keeps mainnet pending orders separate and reconciles them from the mainnet account stream', async () => {
+    const { sendOrder, setLeverage, signIn } = await import('./hyperliquid');
+    const events = new Map<string, Set<(accounts: string[]) => void>>();
+    const provider = {
+      request: vi.fn(async ({ method }) => {
+        if (method === 'eth_chainId') return '0xa4b1';
+        if (method === 'eth_accounts' || method === 'eth_requestAccounts') return [user];
+        return [];
+      }),
+      on(event: string, callback: (accounts: string[]) => void) {
+        if (!events.has(event)) events.set(event, new Set());
+        events.get(event)!.add(callback);
+      },
+      removeListener: (event: string, callback: (accounts: string[]) => void) => events.get(event)?.delete(callback),
+    };
+    const defaultWallet = { ...provider, request: vi.fn(), isMetaMask: true };
+    vi.stubGlobal('ethereum', defaultWallet);
+    const announce = () => window.dispatchEvent(new CustomEvent('eip6963:announceProvider', {
+      detail: { info: { uuid: '74298d48-4016-426e-870a-9cb6a86987e2', rdns: 'io.rabby', name: 'Rabby' }, provider },
+    }));
+    window.addEventListener('eip6963:requestProvider', announce);
+    try {
+      sessionStorage.setItem('vector:testnet:pending:' + user, JSON.stringify([
+        { id: '0x01010101010101010101010101010101', symbol: 'BTC', type: 'order', until: Date.now() + 15000 },
+      ]));
+      const bookSocket = await load('mainnet');
+      expect(new URL(bookSocket.url).searchParams.get('mode')).toBe('mainnet');
+      expect(host.querySelector('.market-mode')?.textContent).toContain('主网');
+      expect(host.querySelector('a[href*="hyperliquid-testnet"]')).toBeNull();
+      await click('连接钱包');
+      await act(async () => { await vi.dynamicImportSettled(); });
+      expect(provider.request).not.toHaveBeenCalled();
+      const dialog = document.querySelector<HTMLElement>('[role=dialog]')!;
+      expect(dialog.textContent).toContain('MetaMask');
+      expect(dialog.textContent).toContain('春芽主网');
+      expect(dialog.textContent).not.toMatch(/Hyperliquid|HyperCore/);
+      await click('Rabby', dialog);
+    } finally {
+      window.removeEventListener('eip6963:requestProvider', announce);
+    }
+    await click('调整保证金模式和杠杆');
+    await act(async () => { await vi.dynamicImportSettled(); });
+    const leverageForm = document.querySelector<HTMLElement>('#leverage-settings')!;
+    const leverage = leverageForm.querySelector<HTMLElement>('[role=slider]')!;
+    await act(async () => { leverage.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', keyCode: 35, bubbles: true })); });
+    expect(signIn).not.toHaveBeenCalled();
+    await click('授权交易并调整', leverageForm.closest<HTMLElement>('[role=dialog]')!);
+    expect(signIn).toHaveBeenCalledWith('mainnet', provider, user);
+    expect(setLeverage).toHaveBeenCalledWith({}, 3, 40, true);
+    expect(defaultWallet.request).not.toHaveBeenCalled();
+    const bookSocket = FakeSocket.sockets.find(s => String(s.url).includes('/v1/ws'))!;
+    await act(async () => {
+      bookSocket.emit({ type: 'fastBook', symbol: 'BTC', data: { coin: 'BTC', time: Date.now(), levels: [
+        [{ px: '66000', sz: '1', n: 1 }], [{ px: '66001', sz: '1', n: 1 }],
+      ] } });
+    });
+    expect(host.querySelector('.ask-side')?.textContent).toContain('66,001.00');
+    await click('市价');
+    await input('数量', '0.001');
+    await click('提交做多单');
+    expect(host.textContent).toContain('待确认');
+    expect(sendOrder).toHaveBeenCalledTimes(1);
+    const intent = vi.mocked(sendOrder).mock.calls[0]![1];
+    expect(intent).toMatchObject({ price: '66331', tif: 'Ioc' });
+    expect(sessionStorage.getItem('vector:mainnet:pending:' + user)).toContain(intent.cloid);
+    const socket = FakeSocket.sockets.find(s => s.url === 'wss://api.hyperliquid.xyz/ws')!;
+    await act(async () => { socket.emit({ channel: 'orderUpdates', data: [{ order: { cloid: intent.cloid, oid: 999 }, status: 'open' }] }); });
+    expect(host.textContent).toContain('已确认委托状态');
+    expect(host.textContent).not.toContain('等待订单确认');
+    await act(async () => { for (const listener of events.get('accountsChanged') ?? []) listener(['0x2222222222222222222222222222222222222222']); });
+    expect(host.textContent).toContain('授权交易');
+    expect(host.textContent).toContain('0x2222…2222');
+  });
+});

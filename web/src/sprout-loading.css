@@ -1,0 +1,19 @@
+.sprout-boot,
+.sprout-page-loading {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 24px 12px;
+  color: #c6ddd7;
+  text-align: center;
+  font: 550 .875rem/1.5 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+.sprout-boot {
+  min-height: 100dvh;
+  background: radial-gradient(ellipse 290px 235px at center, #182f27, transparent 90%), #0b1016;
+}
+body:has(.sprout-boot) { margin: 0; background: #0b1016; }
+.sprout-page-loading { min-height: min(52vh, 360px); }
+.sprout-boot img,
+.sprout-page-loading img { display: block; }

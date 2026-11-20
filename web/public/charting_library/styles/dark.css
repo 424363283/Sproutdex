@@ -1,0 +1,259 @@
+/* 支持多种主题选择器，确保主题变量正确应用 */
+html.theme-dark:root,
+html[data-theme='dark']:root,
+:root[data-theme='dark'],
+.theme-dark:root {
+  /* 使用主题色变量 */
+  --fill-primary-bg: var(--color-background-1, #07091a);
+  --tv-color-platform-background: var(--color-background-1, #07091a);
+  --tv-color-pane-background: var(--color-background-1, #07091a);
+  --tv-color-toolbar-button-text: var(--color-text--icon-3, #727981);
+  --tv-color-toolbar-button-background-hover: transparent;
+  --tv-color-toolbar-button-text-hover: var(--color-text--icon-1, #FFFFFF);
+  --tv-color-toolbar-button-text-active: var(--color-brand-default, linear-gradient(135deg, rgba(255, 120, 252, 1), rgba(175, 255, 206, 1), rgba(131, 243, 255, 1)));
+  --tv-color-toolbar-button-text-active-hover: var(--color-brand-default, linear-gradient(135deg, rgba(255, 120, 252, 1), rgba(175, 255, 206, 1), rgba(131, 243, 255, 1)));
+  --tv-color-toolbar-toggle-button-background-active: var(--color-text--icon-1, #FFFFFF);
+  --tv-color-toolbar-toggle-button-background-active-hover: var(--color-text--icon-1, #FFFFFF);
+}
+
+/* 支持多种主题选择器 */
+html.theme-dark .intervalTitle-G1_Pfvwd,
+html[data-theme='dark'] .intervalTitle-G1_Pfvwd {
+  color: var(--color-brand-default, linear-gradient(135deg, rgba(255, 120, 252, 1), rgba(175, 255, 206, 1), rgba(131, 243, 255, 1)));
+}
+
+html.theme-dark .loading-indicator,
+html[data-theme='dark'] .loading-indicator {
+  background: var(--color-background-1, #07091a) !important;
+  color: #FFFFFF !important;
+}
+
+html.theme-dark ::selection,
+html[data-theme='dark'] ::selection {
+  background: var(--color-background-1, #07091a) !important;
+}
+
+html.theme-dark .drawingToolbar-BfVZxb4b,
+html[data-theme='dark'] .drawingToolbar-BfVZxb4b {
+  background: var(--color-background-1, #07091a) !important;
+}
+
+html.theme-dark .bb-tv-wd.dialog-nnDbXk_L,
+html[data-theme='dark'] .bb-tv-wd.dialog-nnDbXk_L {
+  background-color: var(--color-background-2, #1E2025);
+}
+html.theme-dark .bb-tv-wd .main-MQCwyEL_,
+html[data-theme='dark'] .bb-tv-wd .main-MQCwyEL_ {
+  color: var(--color-text--icon-1, #FFFFFF);
+}
+html.theme-dark .bb-tv-wd .bb-tv-wd__title,
+html[data-theme='dark'] .bb-tv-wd .bb-tv-wd__title {
+  background: var(--color-background-2, #1E2025);
+  color: var(--color-text--icon-3, #727981);
+}
+
+html.theme-dark .container-ZZvWrNQq .background-ZZvWrNQq,
+html.theme-dark .container-ZZvWrNQq .background-YUoEHbCV,
+html[data-theme='dark'] .container-ZZvWrNQq .background-ZZvWrNQq,
+html[data-theme='dark'] .container-ZZvWrNQq .background-YUoEHbCV {
+  stroke: #404347 !important;
+  fill: #101014 !important;
+}
+
+html.theme-dark .container-ZZvWrNQq .arrow-ZZvWrNQq,
+html[data-theme='dark'] .container-ZZvWrNQq .arrow-ZZvWrNQq {
+  stroke: #fff !important;
+}
+
+html.theme-dark .container-ZZvWrNQq:hover .background-ZZvWrNQq,
+html[data-theme='dark'] .container-ZZvWrNQq:hover .background-ZZvWrNQq {
+  stroke: #fff !important;
+  fill: #fff !important;
+}
+
+html.theme-dark .container-ZZvWrNQq:hover .arrow-ZZvWrNQq,
+html[data-theme='dark'] .container-ZZvWrNQq:hover .arrow-ZZvWrNQq {
+  stroke: #101014 !important;
+}
+
+html.theme-dark .chart-container .chart-loading-screen,
+html[data-theme='dark'] .chart-container .chart-loading-screen {
+  display: none!important;
+}
+
+/* 以上是tooltip */
+/* demoAccount mask */
+.theme-dark.k-line-demo-account:root table.chart-markup-table tr:first-of-type td.pane canvas:nth-child(2),
+html[data-theme='dark'].k-line-demo-account:root table.chart-markup-table tr:first-of-type td.pane canvas:nth-child(2) {
+  background-image: url("kline-apex.svg") !important;
+  background-repeat: no-repeat !important;
+  background-position: left 10px bottom 20px !important;
+}
+
+.chart-markup-table tr:first-of-type .chart-gui-wrapper canvas {
+  background-image: url("kline-apex.svg") !important;
+  background-repeat: no-repeat !important;
+  background-position: left 10px bottom 20px !important;
+}
+/* 以下是tooltip */
+.theme-dark:root .common-tooltip__body-356XFpBj,
+html[data-theme='dark']:root .common-tooltip__body-356XFpBj,
+:root[data-theme='dark'] .common-tooltip__body-356XFpBj {
+  color: var(--color-text--icon-2, #C6CBD6);
+  background-color: var(--color-background-2, #1E2025);
+  box-shadow: 4px 4px 20px rgba(0, 0, 0, 0.24);
+}
+
+/* 解决白天黑夜模式下k线tooltip的三角形颜色问题 */
+.theme-dark:root .common-tooltip__ear-holder-yIJjpvgu::after,
+html[data-theme='dark']:root .common-tooltip__ear-holder-yIJjpvgu::after,
+:root[data-theme='dark'] .common-tooltip__ear-holder-yIJjpvgu::after {
+  border-color: var(--color-background-2, #1E2025);
+}
+
+/* 底部工具栏提示框三角形 */
+.theme-dark:root  .common-tooltip__ear-holder--above-1D8FkNkw::after,
+.theme-dark:root  .common-tooltip__ear-holder--below-1rmzWejA::after,
+html[data-theme='dark']:root  .common-tooltip__ear-holder--above-1D8FkNkw::after,
+html[data-theme='dark']:root  .common-tooltip__ear-holder--below-1rmzWejA::after,
+:root[data-theme='dark']  .common-tooltip__ear-holder--above-1D8FkNkw::after,
+:root[data-theme='dark']  .common-tooltip__ear-holder--below-1rmzWejA::after {
+  border-right-color: transparent;
+  border-left-color: transparent;
+}
+
+.dateRangeWrapper-yS_7EK1i {
+  display: none;
+}
+
+.paneSeparator-ZR_yhubO {
+  opacity: 0.2;
+  background-color: #717171 !important;
+}
+
+.k-line-demo-account:root table.chart-markup-table tr:first-of-type td.pane canvas:nth-child(2) {
+  background-repeat: no-repeat;
+  background-position: left 30px bottom 50px;
+}
+
+/* dialog样式 */
+.bb-tv-wd .main-MQCwyEL_ {
+  margin: 0 0 0 32px;
+}
+
+.bb-tv-wd .content-MQCwyEL_ {
+  height: 270px;
+  overflow: auto;
+  padding-top: 0;
+}
+.bb-tv-wd .title-MQCwyEL_ {
+  margin-top: 12px;
+}
+.bb-tv-wd .footer-MQCwyEL_ {
+  display: none;
+}
+.bb-tv-wd .bb-tv-wd__table {
+  font-weight: 400;
+  font-size: 12px;
+}
+.bb-tv-wd .bb-tv-wd__title {
+  position: -webkit-sticky;
+  position: sticky;
+  top: 0;
+  left: 0;
+}
+.bb-tv-wd__table td {
+  padding: 8px 12px;
+  line-height: 18px;
+}
+.tabs-rKFlMYkc{
+  display: none;
+  }
+  .separator-ArqK8T1e{
+    display: none;
+  }
+
+.drawingToolbar-gmpTgcxI {
+  overflow: visible;
+}
+.container-ZZvWrNQq.mirror-ZZvWrNQq {
+  cursor: pointer;
+}
+
+.tabs-g47ZTMzc{
+  display: none;
+}
+.separator-tdPP3m5x{
+  display: none;
+}
+.button-rgQ5VWWu{
+  padding-left: 0;
+}
+
+.series-G1_Pfvwd .titleWrapper-G1_Pfvwd .title-G1_Pfvwd{
+  font-size: 13px;
+}
+/* Left toolbar 图标大小 */
+.layout__area--left [class^='icon-'] svg {
+  width: 22px !important;
+  height: 22px !important;
+}
+
+.layout__area--left [class^='buttonIcon-'] {
+  font-size: 16px !important;
+}
+
+
+/* 支持多种主题选择器，确保主题变量正确应用 */
+.theme-dark:root,
+html[data-theme='dark']:root,
+:root[data-theme='dark'] {
+  /* 使用主题色变量 */
+  --tv-color-platform-background: var(--color-background-1, #07091a);
+  --tv-color-pane-background: var(--color-background-1, #07091a);
+  --tv-color-toolbar-button-text: var(--color-text--icon-3, #727981);
+  --tv-color-toolbar-button-text-hover: var(--color-text--icon-2, #C6CBD6);
+  --tv-color-toolbar-button-text-active: var(--color-brand-default, linear-gradient(135deg, rgba(255, 120, 252, 1), rgba(175, 255, 206, 1), rgba(131, 243, 255, 1)));
+  --tv-color-toolbar-button-text-active-hover: var(--color-brand-default, linear-gradient(135deg, rgba(255, 120, 252, 1), rgba(175, 255, 206, 1), rgba(131, 243, 255, 1)));
+  --trade-body-bg: rgba(0, 0, 0, 0.2);
+  --background-color: var(--color-background-1, #07091a);
+}
+
+
+.theme-light:root {
+  --tv-color-platform-background: #fff;
+  --tv-color-pane-background: #fff;
+  --tv-color-toolbar-button-background-hover: #F8F8F8;
+  --tv-color-toolbar-button-text:#666;
+  --tv-color-toolbar-button-text-hover: #787b86;
+  --tv-color-toolbar-button-text-active: #F4A203;
+  --tv-color-toolbar-button-text-active-hover: #F4A203;
+  --tv-color-toolbar-toggle-button-background-active: #F4A203;
+  --tv-color-toolbar-toggle-button-background-active-hover: #F4A203;
+  --trade-body-bg: rgba(255, 255, 255, 0.2);
+}
+
+#sub-frame-error, #sub-frame-error:hover {
+  background-color: transparent;
+}
+
+.dateRangeWrapper-uWw2aReP, .statusesWrapper-G1_Pfvwd, .container-OUNcvmCJ {
+  display: none;
+}
+
+.loading-indicator {
+  background-color: transparent;
+}
+
+.chart-page {
+  background-color: transparent;
+}
+
+#sub-frame-error {
+  background-color: transparent;
+}
+
+#drawing-toolbar {
+  box-shadow: 2px 0 20px var(--trade-body-bg);
+}
+

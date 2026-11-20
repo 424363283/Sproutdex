@@ -1,0 +1,229 @@
+export type Mode = 'mainnet' | 'testnet';
+export type AssignableRole = 'support' | 'operator' | 'approver';
+export type StaffRole = AssignableRole | 'superadmin';
+
+export const roleNames: Record<StaffRole, string> = {
+  support: '客服', operator: '运营', approver: '审批员', superadmin: '超级管理员',
+};
+
+export type StaffRecord = {
+  subject: string;
+  name?: string;
+  role: StaffRole | '';
+  source: 'local' | 'oidc';
+  updatedAt?: string;
+};
+
+export type AuthMethods = { local: boolean; oidc: boolean };
+export type StaffEnrollment = { username: string; secret: string; uri: string };
+export type StaffInvitation = { token: string; expiresAt: string };
+
+export type Staff = {
+  subject: string;
+  name: string;
+  role: StaffRole;
+  csrfToken: string;
+  canInvite?: boolean;
+};
+
+export type WalletUser = {
+  id: string;
+  address: string;
+  mode: Mode;
+  createdAt: string;
+  lastSeenAt: string;
+};
+
+export type TransferStatus = 'submitted' | 'source_confirmed' | 'bridging' | 'credited' | 'needs_review' | 'failed';
+export type TransferDirection = 'deposit' | 'withdrawal';
+
+export type TransferNote = {
+  text: string;
+  subject: string;
+  createdAt: string;
+};
+
+export type Transfer = {
+  id: string;
+  address: string;
+  mode: Mode;
+  direction: TransferDirection;
+  status: TransferStatus;
+  sourceTxHash?: string;
+  destinationTxHash?: string;
+  coreNonce?: string;
+  amount?: string;
+  receivedAmount?: string;
+  createdAt: string;
+  updatedAt: string;
+  notes?: TransferNote[];
+  evidence?: {
+    sourceHash?: string;
+    sourceBlockHash?: string;
+    destinationBlockHash?: string;
+    forwardTxHash?: string;
+    messageNonce?: string;
+    coreLedgerHash?: string;
+    sourceLogIndex?: number;
+    nextBlock?: number;
+    reason?: string;
+  };
+};
+
+export type FundingStats = {
+  queued: number;
+  needsReview: number;
+  oldestPendingAt: string | null;
+};
+
+export type ConfigDraft = {
+  mode: Mode;
+  baseRevision?: number;
+  depositEnabled: boolean;
+  feeRateTenthsBps: number | null;
+  announcement: string;
+};
+
+export type ConfigRevision = ConfigDraft & {
+  id: string;
+  revision: number;
+  baseRevision: number;
+  status: 'draft' | 'published' | 'superseded';
+  createdBy: string;
+  approvedBy?: string;
+  createdAt: string;
+  publishedAt?: string;
+};
+
+export type AuditEntry = {
+  id: string;
+  subject: string;
+  action: string;
+  resource: string;
+  mode?: Mode;
+  createdAt: string;
+};
+
+type Page<T> = { items: T[]; nextCursor?: string };
+export type Filter = Record<string, string>;
+
+const errorMessages: Record<string, string> = {
+  notice_permission_required: '仅运营和超级管理员可以管理公告与站内信。',
+  invalid_notice: '请检查标题、正文、网络和发送范围。',
+  stale_announcement: '公告已有更新，请刷新后再操作。',
+  notice_wallet_unverified: '此钱包在所选网络还未验证，无法接收站内信。',
+  notice_request_conflict: '此请求已经用于发送其他内容，请重新确认。',
+  forbidden: '当前账号没有执行该操作的权限。',
+  staff_auth_unconfigured: '管理员登录尚未配置。请由部署人员初始化首位超级管理员。',
+  staff_role_required: '此账号没有可用的后台角色，请联系超级管理员。',
+  staff_login_failed: '组织账号登录失败，请重新发起登录。',
+  staff_mfa_or_role_required: '请在组织账户完成多因素验证，并确认已获得春芽后台角色。',
+  invalid_login: '登录请求已失效，请重新发起登录。',
+  invalid_credentials: '账号或密码有误，请重试。',
+  login_challenge_expired: '登录验证已过期，请重新输入账号和密码。',
+  code_already_used: '该验证码已使用，请等待验证器刷新后再试。',
+  too_many_attempts: '验证尝试过多，请稍后重试。',
+  invalid_invitation: '开户邀请已使用、已过期或已被替换。请打开最新的邀请链接。',
+  invalid_role: '请选择有效的管理员角色。',
+  invalid_staff_role: '请选择有效的管理员角色。',
+  superadmin_required: '只有超级管理员可以管理后台角色。',
+  staff_not_found: '该管理员已不存在，请刷新列表。',
+  staff_role_unchanged: '该管理员的角色已更新，请刷新列表。',
+  invalid_username: '登录账号格式不正确，请检查输入。',
+  username_taken: '该登录账号已存在或已有待接受的邀请。',
+  staff_role_protected: '该超级管理员的角色受保护。',
+  invalid_password: '请使用至少 12 个字符且不超过 128 字节的密码。',
+  invalid_code: '动态验证码无效，请输入验证器中的最新 6 位数字。',
+  unauthenticated: '会话已过期，请重新登录。',
+  csrf_check_failed: '会话校验失败，请刷新页面后重试。',
+  invalid_payload: '请检查输入后重试。',
+  invalid_filter: '筛选条件不正确，请检查搜索内容。',
+  invalid_config: '配置内容不正确，请检查费率与公告。',
+  invalid_note: '请填写有效的客服备注。',
+  not_found: '该记录已不存在，请刷新列表。',
+  conflict: '记录状态已更新，请刷新后重试。',
+  stale_config_revision: '配置版本已更新，请查看最新版本后重新提交。',
+  config_not_published: '当前没有可暂停的已发布配置。',
+  config_not_a_draft: '该配置已更新，请刷新配置列表。',
+  separate_approver_required: '请由另一位审批人发布此版本。',
+};
+
+export class RequestError extends Error {
+  constructor(readonly status: number, readonly code?: string) {
+    super((code ? errorMessages[code] : undefined) ?? (status === 401 ? errorMessages.unauthenticated
+      : status === 403 ? errorMessages.forbidden : status === 409 ? errorMessages.conflict
+        : '暂时无法完成请求，请重试。'));
+  }
+}
+
+async function request<T>(path: string, options: RequestInit = {}, checkSession = true): Promise<T> {
+  const response = await fetch('/admin-api' + path, { credentials: 'same-origin', cache: 'no-store', ...options });
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({})) as { error?: string };
+    if (response.status === 401 && checkSession) window.dispatchEvent(new Event('sprout-ops-session-expired'));
+    throw new RequestError(response.status, error.error);
+  }
+  if (response.status === 204) return undefined as T;
+  return await response.json() as T;
+}
+
+export function getSession(signal: AbortSignal) {
+  return request<Staff>('/session', { signal }, false);
+}
+
+export function getAuthMethods(signal: AbortSignal) {
+  return request<AuthMethods>('/auth-methods', { signal }, false);
+}
+
+export function verifyStaffPassword(values: { username: string; password: string }) {
+  return postAuth<{ challengeId: string }>('/login/password', values);
+}
+
+export function verifyStaffTOTP(code: string, challengeId: string) {
+  return postAuth<void>('/login/totp', { code, challengeId });
+}
+
+export function startEnrollment(token: string, signal: AbortSignal) {
+  return postAuth<StaffEnrollment>('/enroll/start', { token }, signal);
+}
+
+export function finishEnrollment(token: string, password: string, code: string) {
+  return postAuth<void>('/enroll/finish', { token, password, code });
+}
+
+function postAuth<T>(path: string, body: object, signal?: AbortSignal) {
+  return request<T>(path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
+  }, false);
+}
+
+export function readPage<T>(path: string, filter: Filter, cursor: string, signal: AbortSignal) {
+  const params = new URLSearchParams({ limit: '25' });
+  for (const [name, value] of Object.entries(filter)) if (value !== '') params.set(name, value);
+  if (cursor) params.set('cursor', cursor);
+  return request<Page<T>>(path + '?' + params, { signal });
+}
+
+export function readTransfer(id: string, signal: AbortSignal) {
+  return request<Transfer>('/transfers/' + encodeURIComponent(id), { signal });
+}
+
+export function readFundingStats(mode: Mode | '', signal: AbortSignal) {
+  const query = mode ? '?' + new URLSearchParams({ mode }) : '';
+  return request<FundingStats>('/funding-stats' + query, { signal });
+}
+
+export function submit<T = void>(path: string, csrfToken: string, body?: unknown, method: 'POST' | 'PATCH' = 'POST') {
+  return request<T>(path, {
+    method,
+    headers: {
+      'X-CSRF-Token': csrfToken,
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : undefined),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+export function errorText(error: unknown) {
+  return error instanceof RequestError ? error.message : '暂时无法连接运营服务，请重试。';
+}

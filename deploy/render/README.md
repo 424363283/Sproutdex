@@ -1,0 +1,49 @@
+# 在 Render 发布春芽测试网
+
+项目根目录的 `render.yaml` 创建两个 Free Web Service 和一个 Free PostgreSQL 实例。交易站运行 React、行情网关、交易端运营 API 和公告推送。管理站运行独立的后台页面和管理 API。两个服务使用新建的数据库和各自的 `onrender.com` HTTPS 地址。数据库免费期限为 30 天。 [Render 免费计划](https://render.com/docs/free)
+
+## 连接私有仓库
+
+确认项目使用的 TradingView Trading Platform 授权覆盖这次预览。在项目根目录执行以下命令。通过 `git status` 检查提交列表，数据库连接信息和管理员密钥保存在对应平台的环境变量中。 [TradingView 授权说明](https://www.tradingview.com/free-charting-libraries/)
+
+```sh
+git init -b main
+git add .
+git status --short
+git commit -m "Prepare Sprout testnet preview"
+gh repo create sprout-perps-mvp --private --source=. --remote=origin --push
+```
+
+如果 GitHub CLI 尚未登录，先运行 `gh auth login`。也可以用已有的私有仓库，只要 `render.yaml` 在要部署的分支根目录。
+
+## 部署 Blueprint
+
+1. 在 Render Dashboard 选择 **New → Blueprint**，连接私有仓库，选择 `main` 分支，使用默认文件路径 `render.yaml`。
+2. 在终端运行 `openssl rand -hex 32`，把结果填进 `sprout-perps-admin` 的 `SPROUT_OPS_AUTH_KEY`，并存入密码管理器。数据库连接和内部令牌由 Blueprint 配置。
+3. 核对两个服务和数据库都是 **Free**，然后点击 **Deploy Blueprint**。部署完成后，从服务详情页复制交易站和管理站各自实际分配的 URL。交易页访问 `/readyz` 可检查行情是否就绪。
+
+[Render Blueprint 设置说明](https://render.com/docs/infrastructure-as-code)
+
+## 开通首位管理员
+
+在 Render 的 `sprout-perps-mvp` 数据库页面临时允许你当前的公网 IP，并复制 **External Database URL**。在本机的项目根目录运行下面的命令。数据库连接串和管理员密钥在输入时隐藏。
+
+```sh
+bash -c '
+  set -e
+  read -r -p "输入管理站 HTTPS 地址 " SPROUT_OPS_ADMIN_ORIGIN
+  read -r -s -p "输入 External Database URL " SPROUT_OPS_DATABASE_URL
+  printf "\n"
+  read -r -s -p "输入部署时保存的管理员密钥 " SPROUT_OPS_AUTH_KEY
+  printf "\n"
+  export SPROUT_OPS_ADMIN_ORIGIN SPROUT_OPS_DATABASE_URL SPROUT_OPS_AUTH_KEY
+  cd backend
+  PGSSLMODE=verify-full go run ./cmd/ops bootstrap-admin sprout-admin
+'
+```
+
+在私密终端中打开命令输出的 30 分钟一次性邀请链接，设置后台密码并绑定验证器。恢复数据库的外部访问规则为空，Render 的两个服务会继续使用同地区内部连接。 [Render PostgreSQL 连接说明](https://render.com/docs/postgresql-creating-connecting)
+
+## 试用前验证
+
+用桌面浏览器打开交易站，确认显示「测试网」，验证行情更新和钱包连接。在管理后台选择「测试网」，发布一条公告并在交易站查看提醒。让测试钱包在「站内信」里完成签名验证，再从后台向该地址发送一条站内信，确认在线收取和重连后的历史记录。演示成交时使用已有测试余额的钱包。

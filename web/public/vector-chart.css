@@ -1,0 +1,38 @@
+@import url("/vector-fonts.css");
+@import url("/vector-theme.css");
+
+html.theme-dark {
+  --tv-color-platform-background: var(--chart-background);
+  --tv-color-pane-background: var(--chart-background);
+  --tv-color-toolbar-button-background-hover: var(--accent-surface);
+  --tv-color-toolbar-button-background-expanded: var(--accent-selected);
+  --tv-color-toolbar-button-background-active: var(--accent-selected);
+  --tv-color-toolbar-button-background-active-hover: var(--accent-selected-hover);
+  --tv-color-toolbar-button-background-clicked: var(--accent-selected-hover);
+  --tv-color-toolbar-button-text: #94a4b2;
+  --tv-color-toolbar-button-text-hover: var(--accent-hover);
+  --tv-color-toolbar-button-text-active: var(--accent-strong);
+  --tv-color-toolbar-button-text-active-hover: var(--accent-hover);
+  --tv-color-toolbar-button-text-clicked: var(--accent-hover);
+  --tv-color-toolbar-divider-background: #202b36;
+  --tv-color-toolbar-toggle-button-background-active: var(--accent-selected);
+  --tv-color-toolbar-toggle-button-background-active-hover: var(--accent-selected-hover);
+  --tv-color-popup-element-background-hover: var(--accent-surface);
+  --tv-color-popup-element-background-active: var(--accent-selected);
+  --tv-color-popup-element-text-hover: var(--accent-hover);
+  --tv-color-popup-element-text-active: var(--accent-strong);
+  --tv-color-popup-element-toolbox-background-hover: var(--accent-surface);
+  --tv-color-popup-element-toolbox-background-active-hover: var(--accent-selected-hover);
+  --tv-color-popup-element-toolbox-text-hover: var(--accent-hover);
+  --tv-color-popup-element-toolbox-text-active-hover: var(--accent-hover);
+  --tv-color-item-active-text: var(--accent-strong);
+}
+
+html.theme-dark body { background: var(--chart-background); }
+
+html.theme-dark body,
+html.theme-dark button,
+html.theme-dark input,
+html.theme-dark select {
+  font-family: var(--ui-font);
+}

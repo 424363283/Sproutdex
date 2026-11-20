@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+
+# 测试页面不建议被索引
+Disallow: /test
+
+Host: aieasy.lovable.app
+Sitemap: https://aieasy.lovable.app/sitemap.xml

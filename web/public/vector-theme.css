@@ -1,0 +1,17 @@
+:root {
+  --accent: #35d5a1;
+  --accent-hover: #78e7c1;
+  --accent-strong: #a1efd3;
+  --accent-surface: #142b24;
+  --accent-selected: #1c3d32;
+  --accent-selected-hover: #245040;
+  --accent-border: #377460;
+  --accent-on: #08241c;
+  --text-selection: #377557;
+  --chart-background: #10161d;
+  --chart-grid: #1b2530;
+  --chart-axis-line: #25303c;
+  --chart-axis-text: #96a7b6;
+}
+
+::selection { background-color: var(--text-selection); color: #f3fff5; }
