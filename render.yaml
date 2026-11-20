@@ -8,6 +8,8 @@ services:
     envVars:
       - key: SPROUT_RENDER_ROLE
         value: trade
+      - key: SPROUT_EVENTS_SIMULATION
+        value: "true"
       - key: SPROUT_OPS_INTERNAL_TOKEN
         generateValue: true
       - key: SPROUT_OPS_DATABASE_URL
@@ -24,6 +26,8 @@ services:
     envVars:
       - key: SPROUT_RENDER_ROLE
         value: admin
+      - key: SPROUT_EVENTS_SIMULATION
+        value: "true"
       - key: SPROUT_OPS_INTERNAL_TOKEN
         generateValue: true
       - key: SPROUT_OPS_AUTH_KEY

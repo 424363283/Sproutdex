@@ -50,7 +50,7 @@ DEX_MODE=testnet go run ./cmd/gateway
 
 在交易站的「事件合约」里连接并签名验证测试网钱包，领取一次 10,000 模拟 USDC，再从平台资金账户划转到事件合约账户。BTC 和 ETH 的分时、K 线及结算使用同一套 Hyperliquid 主网预言机采样。买涨、买跌的净赔付率可分别配置，入场价、期限和所选方向的赔付率随订单锁定。到期按价格方向结算，同价或行情证据不足时退还本金。所有余额均为不可兑换的模拟 USDC。
 
-本地在运营服务环境设置 `SPROUT_EVENTS_SIMULATION=true`，交易网关设置 `DEX_MODE=testnet`。在 Render 验收时，分别给 `sprout-perps-testnet` 和 `sprout-perps-admin` 添加同一个模拟开关并重新部署。行情采集及结算由交易服务运行，管理站负责配置和核查。暂停新单可在管理站发布规则时关闭「开放新单」，已受理订单会继续结算。
+本地在运营服务环境设置 `SPROUT_EVENTS_SIMULATION=true`，交易网关设置 `DEX_MODE=testnet`。Render Blueprint 默认在 `sprout-perps-testnet` 和 `sprout-perps-admin` 开启模拟事件合约。行情采集及结算由交易服务运行，管理站负责配置和核查。暂停新单可在管理站发布规则时关闭「开放新单」，已受理订单会继续结算。
 
 钱包会话下的 `/v1/events/` 私有接口需要 `X-Sprout-Wallet` 与当前会话钱包一致。模拟充值、划转和下单接受 `Idempotency-Key`。网络结果未确认时，用原请求参数和同一个键重试。管理接口沿用后台会话和 CSRF 校验。
 
