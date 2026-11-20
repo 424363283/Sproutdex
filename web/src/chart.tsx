@@ -1,8 +1,8 @@
-import { lazy, memo, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, Tabs } from 'antd';
 import { CandlestickChart, CircleAlert } from 'lucide-react';
-import type { ChartingLibraryWidgetOptions, IChartingLibraryWidget, ResolutionString } from '../public/charting_library/charting_library';
-import { createChartDatafeed, tickerFor, type CandleStream, type ChartHistoryIssue } from './chart-feed';
+import type { ChartingLibraryWidgetOptions, IChartingLibraryWidget, IChartWidgetApi, ResolutionString } from '../public/charting_library/charting_library';
+import { chartResolutions, createChartDatafeed, tickerFor, type CandleStream, type ChartHistoryIssue } from './chart-feed';
 import { EmptyState } from './empty-state';
 import type { Market, Mode } from './types';
 import { WorkspaceGrip } from './workspace';
@@ -69,35 +69,59 @@ type ChartProps = { market?: Market; markets: Market[]; stream: CandleStream; mo
 const FundingChart = lazy(() => import('./funding-chart'));
 
 export const PriceChart = memo(function PriceChart(props: ChartProps) {
-  const [tab, setTab] = useState('price');
-  return <section id="chart-panel" className="panel chart-panel" aria-label="行情图表">
-    <Tabs className="view-tabs chart-tabs" classNames={{ header: 'workspace-drag-handle' }} activeKey={tab} onChange={setTab}
-      tabBarExtraContent={{ left: <WorkspaceGrip label="图表" />, right: tab === 'price' && <span className="chart-provider">TradingView</span> }}
-      items={[
-        { key: 'price', label: '价格走势', children: <ChartBody {...props} active={tab === 'price'} /> },
-        { key: 'funding', label: '资金费', children: tab === 'funding' && <Suspense fallback={
-          <EmptyState className="chart-suspense" variant="chart" title="正在加载资金费" loading />}>
-          <FundingChart key={props.market?.symbol} symbol={props.market?.symbol} mode={props.mode} />
-        </Suspense> },
-      ]} />
-  </section>;
+  return <ChartPanel id="chart-panel" label="行情图表" draggable
+    renderPrice={active => <PerpetualChart {...props} active={active} />}
+    renderFunding={() => <Suspense fallback={<EmptyState className="chart-suspense" variant="chart" title="正在加载资金费" loading />}>
+      <FundingChart key={props.market?.symbol} symbol={props.market?.symbol} mode={props.mode} />
+    </Suspense>} />;
 });
 
-function ChartBody({ market, markets, stream, mode, catalogLoading, active }: ChartProps & { active: boolean }) {
+export function ChartPanel({ id, label, draggable, renderPrice, renderFunding }: {
+  id: string; label: string; draggable?: boolean; renderPrice: (active: boolean) => ReactNode; renderFunding?: () => ReactNode;
+}) {
+  const [tab, setTab] = useState('price');
+  const priceActive = tab === 'price';
+  const items = [{ key: 'price', label: '价格走势', children: renderPrice(priceActive) }];
+  if (renderFunding) items.push({ key: 'funding', label: '资金费', children: !priceActive && renderFunding() });
+  return <section id={id} className="panel chart-panel" aria-label={label}>
+    <Tabs className="view-tabs chart-tabs" classNames={draggable ? { header: 'workspace-drag-handle' } : undefined}
+      activeKey={tab} onChange={setTab} items={items}
+      tabBarExtraContent={{ left: draggable && <WorkspaceGrip label="图表" />, right: priceActive && <span className="chart-provider">TradingView</span> }} />
+  </section>;
+}
+
+export type ChartFeedFactory = (reset: () => void, report: (issue?: ChartHistoryIssue) => void) => ReturnType<typeof createChartDatafeed>;
+
+function PerpetualChart({ market, markets, stream, mode, catalogLoading, active }: ChartProps & { active: boolean }) {
+  const available = useRef(markets);
+  available.current = markets;
+  const createFeed = useCallback<ChartFeedFactory>((reset, report) =>
+    createChartDatafeed(stream, () => available.current, reset, mode, issue => {
+      const affected = issue && available.current.find(row => row.symbol === issue.symbol);
+      report(issue && affected ? { ...issue, symbol: tickerFor(affected) } : undefined);
+    }), [stream, mode]);
+  return <TradingChart symbol={market && tickerFor(market)} active={active} loading={catalogLoading} createFeed={createFeed} />;
+}
+
+export function TradingChart({ symbol, active, loading, createFeed, volume = true, allowPageScroll = false, initialize, decorate }: {
+  symbol?: string; active: boolean; loading?: boolean; createFeed: ChartFeedFactory;
+  initialize?: (chart: IChartWidgetApi) => void;
+  volume?: boolean; allowPageScroll?: boolean; decorate?: (chart: IChartWidgetApi) => () => void;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const widget = useRef<IChartingLibraryWidget | undefined>(undefined);
   const controller = useRef<ReturnType<typeof createChartDatafeed> | undefined>(undefined);
   const activeTab = useRef(active);
-  const selected = useRef(market);
-  const available = useRef(markets);
+  const selected = useRef(symbol);
+  const interval = useRef<ResolutionString>('5' as ResolutionString);
+  const removeDecoration = useRef<(() => void) | undefined>(undefined);
   const [error, setError] = useState(false);
   const [ready, setReady] = useState(false);
   const [historyIssue, setHistoryIssue] = useState<ChartHistoryIssue>();
   const [nearViewport, setNearViewport] = useState(false);
   const [attempt, retry] = useState(0);
-  const hasMarket = Boolean(market);
-  selected.current = market;
-  available.current = markets;
+  const hasMarket = Boolean(symbol);
+  selected.current = symbol;
   activeTab.current = active;
 
   useEffect(() => {
@@ -119,24 +143,24 @@ function ChartBody({ market, markets, stream, mode, catalogLoading, active }: Ch
     setError(false);
     setReady(false);
     setHistoryIssue(undefined);
-    const feed = createChartDatafeed(stream, () => available.current, () => {
+    const feed = createFeed(() => {
       const current = widget.current;
       if (!current) return;
       current.resetCache();
       current.activeChart().resetData();
-    }, mode, setHistoryIssue);
+    }, setHistoryIssue);
     controller.current = feed;
     const syncVisibility = () => feed.setPaused(!activeTab.current || document.hidden);
     syncVisibility();
     document.addEventListener('visibilitychange', syncVisibility);
     void loadLibrary().then(api => {
       if (disposed || !selected.current) return;
-      const initial = tickerFor(selected.current);
+      const initial = selected.current;
       const rootStyle = getComputedStyle(document.documentElement);
       const { background, overrides, up } = chartTheme(rootStyle);
       view = new api.widget({
         container, datafeed: feed.datafeed, library_path: libraryPath, custom_css_url: '/vector-chart.css',
-        symbol: initial, interval: '5' as ResolutionString, autosize: true, locale: 'zh',
+        symbol: initial, interval: interval.current, autosize: true, locale: 'zh',
         theme: 'dark', timezone: 'Asia/Shanghai', toolbar_bg: background,
         custom_font_family: rootStyle.getPropertyValue('--ui-font').trim(),
         overrides, settings_overrides: overrides, studies_overrides: studiesOverrides,
@@ -145,47 +169,59 @@ function ChartBody({ market, markets, stream, mode, catalogLoading, active }: Ch
           'header_symbol_search', 'symbol_search_hot_key', 'header_compare', 'header_saveload', 'timeframes_toolbar',
           'header_layouttoggle', 'support_multicharts', 'trading_account_manager', 'right_toolbar',
           'show_right_widgets_panel_by_default', 'show_object_tree', 'order_panel',
+          ...(!volume ? ['create_volume_indicator_by_default' as const] : []),
+          ...(allowPageScroll ? ['mouse_wheel_scale', 'vert_touch_drag_scroll'] as const : []),
         ],
         enabled_features: ['disable_legend_inplace_symbol_change'],
-        favorites: { intervals: ['1', '5', '15', '60', '240', '1D'] as ResolutionString[] },
+        favorites: { intervals: chartResolutions },
       });
       view.onChartReady(() => {
         if (disposed || !view) return;
         widget.current = view;
         view.applyOverrides(overrides);
         const chart = view.activeChart();
-        for (const study of chart.getAllStudies()) {
+        if (!volume) chart.onIntervalChanged().subscribe(null, next => { interval.current = next; });
+        for (const study of volume ? chart.getAllStudies() : []) {
           if (/^(?:volume|成交量)(?:$|\s|\()/i.test(study.name)) chart.getStudyById(study.id).applyOverrides(volumeColors);
         }
+        initialize?.(chart);
         setReady(true);
-        const current = selected.current && tickerFor(selected.current);
+        const current = selected.current;
         if (current && current !== initial) void chart.setSymbol(current).catch(() => {});
       });
     }).catch(() => { if (!disposed) setError(true); });
     return () => {
       disposed = true;
+      removeDecoration.current?.();
+      removeDecoration.current = undefined;
       widget.current = undefined;
       controller.current = undefined;
       document.removeEventListener('visibilitychange', syncVisibility);
       view?.remove();
       feed.dispose();
     };
-  }, [stream, attempt, hasMarket, nearViewport, mode]);
+  }, [createFeed, volume, allowPageScroll, initialize, attempt, hasMarket, nearViewport]);
 
   useEffect(() => {
     controller.current?.setPaused(!active || document.hidden);
     if (!active) return;
     const chart = widget.current?.activeChart();
-    const current = market && tickerFor(market);
-    if (chart && current && chart.symbol() !== current) void chart.setSymbol(current).catch(() => {});
-  }, [market, active]);
+    if (chart && symbol && chart.symbol() !== symbol) void chart.setSymbol(symbol).catch(() => {});
+  }, [symbol, active]);
 
-  const currentIssue = historyIssue?.symbol === market?.symbol ? historyIssue : undefined;
+  useEffect(() => {
+    const chart = widget.current?.activeChart();
+    if (!ready || !chart || !decorate) return;
+    removeDecoration.current = decorate(chart);
+    return () => { removeDecoration.current?.(); removeDecoration.current = undefined; };
+  }, [ready, decorate, createFeed, attempt]);
+
+  const currentIssue = historyIssue?.symbol === symbol ? historyIssue : undefined;
 
   return <div className="chart-wrap" data-ready={ready}>
     <div ref={host} className="chart-host" />
-    {!hasMarket ? <EmptyState variant="chart" icon={CandlestickChart} loading={catalogLoading}
-      title={catalogLoading ? '正在加载市场' : '等待市场数据'} />
+    {!hasMarket ? <EmptyState variant="chart" icon={CandlestickChart} loading={loading}
+      title={loading ? '正在加载市场' : '等待市场数据'} />
       : !ready ? error ? <EmptyState variant="chart" icon={CircleAlert} title="图表资源加载失败"
         action={<Button onClick={() => retry(n => n + 1)}>重新加载</Button>} />
         : <EmptyState variant="chart" title="正在加载图表" loading />

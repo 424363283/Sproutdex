@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, type Dispatch, type SetStateAction } from 'react';
-import { Alert, Button, Checkbox, ConfigProvider, Form, Input, Segmented, Select, Slider, Tooltip, type ThemeConfig } from 'antd';
+import { Alert, Button, Checkbox, ConfigProvider, Form, Input, Segmented, Select, Slider, Tooltip } from 'antd';
 import { ChevronDown, Settings2, Wallet } from 'lucide-react';
 import Decimal from 'decimal.js';
 import type { TradeDesk } from './desk';
@@ -10,6 +10,7 @@ import { entryPrice, entrySize, estimateMarketExecution } from './order';
 import { serviceFeePercent } from './service-fee';
 import { BASE_TRADE_FEES, type Draft, type Market, type Mode, type QuantityUnit } from './types';
 import { WorkspaceGrip } from './workspace';
+import { buyTheme, sellTheme } from './ticket-theme';
 
 type Props = { market?: Market; mode: Mode; desk: TradeDesk; onConnect: () => void; feed: MarketFeed; draft: Draft; setDraft: Dispatch<SetStateAction<Draft>> };
 
@@ -25,27 +26,6 @@ const sizeMarks = { 0: '0%', 25: '25%', 50: '50%', 75: '75%', 100: '100%' };
 const clampPercent = (value: number) => Math.min(100, Math.max(0, Math.round(value)));
 const LeverageDialog = lazy(() => import('./leverage-dialog'));
 const ServiceFeeModal = lazy(() => import('antd/es/modal'));
-const buyTheme: ThemeConfig = {};
-const sellTheme: ThemeConfig = {
-  token: {
-    colorPrimary: '#fa7989', colorPrimaryHover: '#ffacbb', colorPrimaryActive: '#e9667b',
-    colorPrimaryBorder: '#765063', colorPrimaryBorderHover: '#ef8298',
-    controlOutline: '#fa798942', controlItemBgHover: '#30232d',
-  },
-  components: {
-    Segmented: { itemHoverBg: '#30232d', itemHoverColor: '#ffacbb', itemActiveBg: '#3d2935' },
-    Input: { activeShadow: '0 0 0 2px #fa798926' },
-    InputNumber: { hoverBorderColor: '#ef8298', activeBorderColor: '#fa7989', activeShadow: '0 0 0 2px #fa798926' },
-    Select: { optionActiveBg: '#30232d', optionSelectedBg: '#3d2935', optionSelectedColor: '#ffb9c5' },
-    Slider: {
-      railBg: '#422e3b', railHoverBg: '#5d3e4e', trackBg: '#fa7989', trackHoverBg: '#ffacbb', trackBgDisabled: '#573e4a',
-      handleColor: '#fa7989', handleActiveColor: '#ffacbb', handleActiveOutlineColor: '#fa79892e',
-      handleColorDisabled: '#886575', dotBorderColor: '#765063', dotActiveBorderColor: '#fa7989',
-    },
-    Tooltip: { colorBgSpotlight: '#3d2935' },
-  },
-};
-
 export function Ticket({ market, mode, desk, onConnect, feed, draft, setDraft }: Props) {
   const [settings, setSettings] = useState<'open' | 'closing'>();
   const [feeDialog, setFeeDialog] = useState<string>();
@@ -219,19 +199,19 @@ export function Ticket({ market, mode, desk, onConnect, feed, draft, setDraft }:
         {draft.kind === 'market' && <div><dt title="按可成交盘口估算，实际成交价格可能变化">滑点</dt>
           <dd className="ticket-slippage">预估 {draft.size ? percentText(slippage) : '0%'} / 上限 {percentText(Number(draft.slippage))}</dd></div>}
         <div><dt title={market?.dex ? '此市场的实际费率按市场规则与报价币计算，当前为参考费率' : '费率按吃单 / 挂单顺序显示'}>{demo ? '模拟费率' : '费用'}</dt><dd>{feeText}</dd></div>
-        {previewFee !== null && !demo && <div><dt title="按实际成交金额收取，未成交部分免收">春芽服务费</dt><dd>{serviceFeeText}
+        {previewFee !== null && !demo && <div><dt title="按实际成交金额收取，未成交部分免收">Sprout 服务费</dt><dd>{serviceFeeText}
           {estimatedFee && <> · 约 {estimatedFee.lt('0.000001') ? '< 0.000001' : numberText(estimatedFee.toFixed(), 6)} {quote}</>}
         </dd></div>}
       </dl>
     </Form>
     </ConfigProvider>
-    {feeDialog && feeDialog === desk.feeScope && desk.serviceFee && <Suspense fallback={null}><ServiceFeeModal title="确认春芽服务费" className="service-fee-dialog" open
+    {feeDialog && feeDialog === desk.feeScope && desk.serviceFee && <Suspense fallback={null}><ServiceFeeModal title="确认 Sprout 服务费" className="service-fee-dialog" open
       okText="确认并核验授权" cancelText="取消" onCancel={() => setFeeDialog(undefined)}
       onOk={() => { setFeeDialog(undefined); desk.approveServiceFee(feeDialog); }}>
-      <p>按实际成交金额收取 <strong>{serviceFeePercent(desk.serviceFee)}</strong>，基础交易费另计。未成交的部分免收春芽服务费。</p>
+      <p>按实际成交金额收取 <strong>{serviceFeePercent(desk.serviceFee)}</strong>，基础交易费另计。未成交的部分免收 Sprout 服务费。</p>
       <p>本次申请的费率上限为 <strong>{serviceFeePercent(desk.serviceFee)}</strong>。已有足够授权时可直接确认。</p>
       <p>收款地址 <code className="service-fee-recipient">{desk.serviceFee.recipient}</code></p>
-      <p>未授权时，仍可撤单或免春芽服务费提交只减仓单。</p>
+      <p>未授权时，仍可撤单或提交免收 Sprout 服务费的只减仓单。</p>
     </ServiceFeeModal></Suspense>}
     {settings && market && <Suspense fallback={null}>
       <LeverageDialog key={market.symbol} marketLabel={base + ' / ' + quote} onlyIsolated={market.onlyIsolated}

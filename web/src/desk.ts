@@ -373,7 +373,7 @@ export function useTradeDesk(mode: Mode, selected: Market | undefined, serviceFe
       if (current !== epoch.current) return;
       const latest = feeState.current;
       const fee = effectiveOrderFee(latest.serviceFee, latest.feeScope, latest.feeApproval, intent.reduceOnly);
-      if (fee === undefined) throw new Error('请先确认春芽服务费。');
+      if (fee === undefined) throw new Error('请先确认 Sprout 服务费。');
       if (fee !== reviewedFee) throw new Error('服务费状态已更新，请核对费率后重新下单。');
       const item: Pending = { id: intent.cloid, symbol: intent.symbol, type: 'order', until: Date.now() + ACTION_WINDOW_MS, ...(intent.protection && { protection: true }) };
       register([...pendingRef.current, item]);

@@ -5,14 +5,15 @@ import { errorText, readPage, type AuditEntry, type Filter, type Mode, type Wall
 import { OpsEmptyState } from './empty-state';
 
 const clock = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Shanghai' });
+const evidenceClock = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Asia/Shanghai' });
 
 export const networks = [{ label: '全部网络', value: '' }, { label: '主网', value: 'mainnet' }, { label: '测试网', value: 'testnet' }];
 export const networkName = (mode: Mode) => mode === 'mainnet' ? '主网' : '测试网';
 
-export function Time({ value }: { value?: string }) {
+export function Time({ value, seconds = false }: { value?: string; seconds?: boolean }) {
   if (!value) return '—';
   const date = new Date(value);
-  return isNaN(date.getTime()) ? '—' : <time dateTime={value} title="北京时间">{clock.format(date)}</time>;
+  return isNaN(date.getTime()) ? '—' : <time dateTime={value} title="北京时间">{(seconds ? evidenceClock : clock).format(date)}</time>;
 }
 
 export function Network({ mode }: { mode?: Mode }) {
@@ -143,6 +144,7 @@ const auditActions: Record<string, string> = {
   publish_announcement: '发布公告',
   withdraw_announcement: '撤下公告',
   send_inbox_message: '发送站内信',
+  publish_event_rules: '发布事件合约规则',
 };
 
 export function AuditPage() {

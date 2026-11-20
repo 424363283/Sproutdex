@@ -156,6 +156,8 @@ h1, h2, p { margin: 0; }
 .note-meta span { overflow-wrap: anywhere; }
 .config-form .ant-alert, .ant-modal .ant-alert { margin-top: 10px; }
 .fee-field { display: flex; align-items: center; gap: 12px; }
+.event-rules-card { margin-bottom: 14px; }
+.event-rules-card .list-filters label { display: inline-flex; align-items: center; gap: 7px; }
 
 @media (max-width: 910px) {
   .ops-layout { grid-template-columns: 170px minmax(0, 1fr); }

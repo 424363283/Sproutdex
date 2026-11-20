@@ -1,6 +1,6 @@
-# 春芽 Sprout Perps
+# Sprout Perps
 
-春芽 Sprout Perps 是一个链上永续交易终端。React 前端负责钱包授权、订单签名和账户状态。Go 网关负责市场元数据、订单簿、近期成交、标记价格和 K 线。主网订单由浏览器直接提交给 HyperCore。春芽服务费默认关闭。
+Sprout Perps 是一个链上永续交易终端。React 前端负责钱包授权、订单签名和账户状态。Go 网关负责市场元数据、订单簿、近期成交、标记价格和 K 线。主网订单由浏览器直接提交给 HyperCore。Sprout 服务费默认关闭。
 
 ## 启动
 
@@ -36,19 +36,27 @@ DEX_MODE=testnet go run ./cmd/gateway
 
 会话签名密钥保存在当前页面内存中。重新授权会替换当前网络同名的 Sprout API Wallet。断开连接会清除本地密钥。待确认订单按网络与地址分别保存，刷新后继续在原网络对账。
 
-## 春芽服务费
+## Sprout 服务费
 
-网关启动时显式设置 `SPROUT_BUILDER_ADDRESS` 和 `SPROUT_BUILDER_FEE_TENTH_BPS=10`，对应按实际成交额收取 0.01%。两个变量均未设置时免春芽服务费。测试网使用该环境独立的收款地址，模拟模式始终免春芽服务费。先部署包含交易配置接口的网关，再发布前端。主网开启前在测试网验证授权、成交与收款，并确认收款账户使用标准模式且至少有 100 USDC 合约权益。 [官方收费规则](https://hyperliquid.gitbook.io/hyperliquid-docs/trading/builder-codes)
+网关启动时显式设置 `SPROUT_BUILDER_ADDRESS` 和 `SPROUT_BUILDER_FEE_TENTH_BPS=10`，对应按实际成交额收取 0.01%。两个变量均未设置时免收 Sprout 服务费。测试网使用该环境独立的收款地址，模拟模式始终免收 Sprout 服务费。先部署包含交易配置接口的网关，再发布前端。主网开启前在测试网验证授权、成交与收款，并确认收款账户使用标准模式且至少有 100 USDC 合约权益。 [官方收费规则](https://hyperliquid.gitbook.io/hyperliquid-docs/trading/builder-codes)
 
-用户用主钱包确认服务费上限后可提交收费订单。尚未授权时允许撤单和免春芽服务费的只减仓单。关闭服务费时清空两个变量并重启网关。配置刷新后，新订单按新配置签名。现有委托的收费参数以原始委托为准。
+用户用主钱包确认服务费上限后可提交收费订单。尚未授权时允许撤单和免收 Sprout 服务费的只减仓单。关闭服务费时清空两个变量并重启网关。配置刷新后，新订单按新配置签名。现有委托的收费参数以原始委托为准。
 
 ## 模拟模式
 
 用 `DEX_MODE=demo go run ./cmd/gateway` 启动网关并刷新页面。模拟账户有 10,000 模拟 USDC，点击「启动模拟交易」可体验限价挂撤、市价成交和只减仓平仓。模拟账户在重载页面时重置。
 
+## 测试网事件合约
+
+在交易站的「事件合约」里连接并签名验证测试网钱包，领取一次 10,000 模拟 USDC，再从平台资金账户划转到事件合约账户。BTC 和 ETH 的分时、K 线及结算使用同一套 Hyperliquid 主网预言机采样。买涨、买跌的净赔付率可分别配置，入场价、期限和所选方向的赔付率随订单锁定。到期按价格方向结算，同价或行情证据不足时退还本金。所有余额均为不可兑换的模拟 USDC。
+
+本地在运营服务环境设置 `SPROUT_EVENTS_SIMULATION=true`，交易网关设置 `DEX_MODE=testnet`。在 Render 验收时，分别给 `sprout-perps-testnet` 和 `sprout-perps-admin` 添加同一个模拟开关并重新部署。行情采集及结算由交易服务运行，管理站负责配置和核查。暂停新单可在管理站发布规则时关闭「开放新单」，已受理订单会继续结算。
+
+钱包会话下的 `/v1/events/` 私有接口需要 `X-Sprout-Wallet` 与当前会话钱包一致。模拟充值、划转和下单接受 `Idempotency-Key`。网络结果未确认时，用原请求参数和同一个键重试。管理接口沿用后台会话和 CSRF 校验。
+
 ## 站内保证金与运营后台
 
-资金路径采用 Circle CCTP。用户主钱包自己签署原生 USDC 的金额授权、充值交易和提现请求。充值目的地是同一地址的链上交易账户，提现返回同一地址的 Arbitrum 钱包。运营服务只同步证据和状态，账户的可用保证金仍读取交易协议。春芽托管资金账户和现货账户保持待开通。 [Circle 资金模型](https://developers.circle.com/cctp/concepts/cctp-on-hypercore) · [官方合约地址](https://developers.circle.com/cctp/references/hypercore-contract-addresses)
+资金路径采用 Circle CCTP。用户主钱包自己签署原生 USDC 的金额授权、充值交易和提现请求。充值目的地是同一地址的链上交易账户，提现返回同一地址的 Arbitrum 钱包。运营服务只同步证据和状态，账户的可用保证金仍读取交易协议。Sprout 托管资金账户和现货账户保持待开通。 [Circle 资金模型](https://developers.circle.com/cctp/concepts/cctp-on-hypercore) · [官方合约地址](https://developers.circle.com/cctp/references/hypercore-contract-addresses)
 
 交易前端默认在 `127.0.0.1:5173`，行情网关在 `127.0.0.1:8080`。单独运行下面两个入口启动运营服务与管理界面。运营服务启动时在专用 PostgreSQL 数据库上应用表结构。
 

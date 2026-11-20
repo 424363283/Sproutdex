@@ -24,6 +24,7 @@ export type Staff = {
   role: StaffRole;
   csrfToken: string;
   canInvite?: boolean;
+  eventsSimulation?: boolean;
 };
 
 export type WalletUser = {
@@ -117,7 +118,7 @@ const errorMessages: Record<string, string> = {
   staff_auth_unconfigured: '管理员登录尚未配置。请由部署人员初始化首位超级管理员。',
   staff_role_required: '此账号没有可用的后台角色，请联系超级管理员。',
   staff_login_failed: '组织账号登录失败，请重新发起登录。',
-  staff_mfa_or_role_required: '请在组织账户完成多因素验证，并确认已获得春芽后台角色。',
+  staff_mfa_or_role_required: '请在组织账户完成多因素验证，并确认已获得Sprout 后台角色。',
   invalid_login: '登录请求已失效，请重新发起登录。',
   invalid_credentials: '账号或密码有误，请重试。',
   login_challenge_expired: '登录验证已过期，请重新输入账号和密码。',
@@ -146,6 +147,9 @@ const errorMessages: Record<string, string> = {
   config_not_published: '当前没有可暂停的已发布配置。',
   config_not_a_draft: '该配置已更新，请刷新配置列表。',
   separate_approver_required: '请由另一位审批人发布此版本。',
+  event_rules_changed: '事件合约配置已更新，请读取最新版本后再发布。',
+  invalid_event_rules: '请检查事件合约的期限、赔付率和金额范围。',
+  event_rules_permission_required: '当前账号没有发布事件合约规则的权限。',
 };
 
 export class RequestError extends Error {
@@ -211,6 +215,10 @@ export function readTransfer(id: string, signal: AbortSignal) {
 export function readFundingStats(mode: Mode | '', signal: AbortSignal) {
   const query = mode ? '?' + new URLSearchParams({ mode }) : '';
   return request<FundingStats>('/funding-stats' + query, { signal });
+}
+
+export function readEventState<T>(signal: AbortSignal) {
+  return request<T>('/events/state', { signal });
 }
 
 export function submit<T = void>(path: string, csrfToken: string, body?: unknown, method: 'POST' | 'PATCH' = 'POST') {

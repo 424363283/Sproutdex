@@ -249,13 +249,13 @@ export default function AccountCenter({ mode, desk, markets, onConnect, canConne
       <h2 id="account-details-title" tabIndex={-1}><span className="account-section-icon" aria-hidden="true"><Layers3 size={18} /></span>资产与流水</h2>
       <Tabs className="view-tabs" activeKey={accountTab} onChange={tab => setAccountTab(tab as DetailsTab)} destroyOnHidden items={[
         { key: 'funding', label: '资金账户', icon: <Wallet size={15} aria-hidden="true" />, children: <>
-          <div className="account-funding-status"><span><Wallet size={15} aria-hidden="true" /> 春芽资金账户</span><span>待开通</span></div>
+          <div className="account-funding-status"><span><Wallet size={15} aria-hidden="true" /> Sprout 资金账户</span><span>待开通</span></div>
           {!demo && <h3 className="account-funding-label">{sharedMargin ? '链上交易余额 · 共享保证金' : '链上现货余额'}</h3>}
           {fundingTable}
         </> },
         { key: 'contracts', label: '合约账户', icon: <Layers3 size={15} aria-hidden="true" />, children: contractContent },
         { key: 'spot', label: '现货账户', icon: <Coins size={15} aria-hidden="true" />,
-          children: <EmptyState icon={Coins} title="春芽现货交易待开通" /> },
+          children: <EmptyState icon={Coins} title="Sprout 现货交易待开通" /> },
         ...(!demo ? [{ key: 'ledger', label: '资金流水', icon: <FileClock size={15} aria-hidden="true" />, children: <>
           <div className="account-funding-ledger-heading">
             <h3 className="account-funding-label">链上资金流水 <span className="account-ledger-period">近 30 天</span></h3>
@@ -267,8 +267,8 @@ export default function AccountCenter({ mode, desk, markets, onConnect, canConne
     </section>
     {showRules && <Modal title="交易说明" className="service-fee-dialog" open onCancel={() => setShowRules(false)} footer={null}>
       <p>委托由外部链上交易协议撮合和结算，资产归属于所连接的钱包对应的链上交易账户。</p>
-      <p>{desk.serviceFee ? '春芽服务费按实际成交金额收取 ' + serviceFeePercent(desk.serviceFee) + '，基础交易费另计。'
-        : desk.serviceFee === null ? '当前免春芽服务费，基础交易费按协议结算。' : '当前费率配置暂不可用。'}</p>
+      <p>{desk.serviceFee ? 'Sprout 服务费按实际成交金额收取 ' + serviceFeePercent(desk.serviceFee) + '，基础交易费另计。'
+        : desk.serviceFee === null ? '当前免收 Sprout 服务费，基础交易费按协议结算。' : '当前费率配置暂不可用。'}</p>
     </Modal>}
   </main>;
 }

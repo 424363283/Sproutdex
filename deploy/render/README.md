@@ -1,4 +1,4 @@
-# 在 Render 发布春芽测试网
+# 在 Render 发布 Sprout 测试网
 
 项目根目录的 `render.yaml` 创建两个 Free Web Service 和一个 Free PostgreSQL 实例。交易站运行 React、行情网关、交易端运营 API 和公告推送。管理站运行独立的后台页面和管理 API。两个服务使用新建的数据库和各自的 `onrender.com` HTTPS 地址。数据库免费期限为 30 天。 [Render 免费计划](https://render.com/docs/free)
 

@@ -127,9 +127,9 @@ function DraftModal({ staff, initialMode, close }: { staff: Staff; initialMode: 
         <Form.Item label="开放站内充值">
           <Switch aria-label="开放站内充值" checked={fields.depositEnabled} onChange={depositEnabled => patchFields({ depositEnabled })} />
         </Form.Item>
-        <Form.Item label="春芽服务费">
+        <Form.Item label="Sprout 服务费">
           <div className="fee-field">
-            <Switch aria-label="启用春芽服务费" checked={fields.chargeFee} onChange={chargeFee => patchFields({ chargeFee })} />
+            <Switch aria-label="启用 Sprout 服务费" checked={fields.chargeFee} onChange={chargeFee => patchFields({ chargeFee })} />
             {fields.chargeFee && <InputNumber aria-label="服务费率百分比" value={fields.feePercent}
               min={0.001} max={0.1} step={0.001} precision={3} suffix="%"
               onChange={feePercent => patchFields({ feePercent: feePercent == null ? null : Number(feePercent) })} />}
@@ -177,7 +177,7 @@ function RevisionModal({ config, staff, close }: { config: ConfigRevision; staff
       { key: 'revision', label: '版本', children: config.revision },
       { key: 'baseRevision', label: '基于版本', children: config.baseRevision || '—' },
       { key: 'deposit', label: '站内充值', children: config.depositEnabled ? '开放' : '关闭' },
-      { key: 'fee', label: '春芽服务费率', children: feeLabel(config.feeRateTenthsBps) },
+      { key: 'fee', label: 'Sprout 服务费率', children: feeLabel(config.feeRateTenthsBps) },
       { key: 'announcement', label: '交易页提示', children: <span className="preserve-text">{config.announcement || '—'}</span> },
       { key: 'creator', label: '创建人', children: <Identifier value={config.createdBy} full /> },
       { key: 'approver', label: '审批人', children: <Identifier value={config.approvedBy} full /> },

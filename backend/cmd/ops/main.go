@@ -59,6 +59,7 @@ func run(ctx context.Context) error {
 		InternalToken:     os.Getenv("SPROUT_OPS_INTERNAL_TOKEN"),
 		OIDC:              oidc,
 		StaffAuthKey:      authKey,
+		EventsSimulation:  os.Getenv("SPROUT_EVENTS_SIMULATION") == "true",
 	}
 	if config.AllowLoopbackHTTP && config.TradeOrigin == "" {
 		config.TradeOrigin = "http://127.0.0.1:5173"
@@ -113,6 +114,9 @@ func run(ctx context.Context) error {
 		return err
 	}
 	go s.RunNotices(ctx, listenerDSN)
+	if config.EventsSimulation && os.Getenv("SPROUT_RENDER_ROLE") != "admin" {
+		go s.RunEvents(ctx)
+	}
 
 	observer := funding.NewObserver()
 	go s.RunWorker(ctx, func(ctx context.Context, item ops.Transfer) (ops.Observation, error) {

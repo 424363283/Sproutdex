@@ -8,7 +8,7 @@ import { marketSection } from './market-sections';
 const intervals = {
   '1': '1m', '5': '5m', '15': '15m', '60': '1h', '240': '4h', '1D': '1d',
 } as const satisfies Record<string, CandleInterval>;
-const resolutions = Object.keys(intervals) as ResolutionString[];
+export const chartResolutions = Object.keys(intervals) as ResolutionString[];
 const intervalFor = (resolution: string) => intervals[resolution as keyof typeof intervals];
 
 type Update = { symbol: SymbolName; candle: Candle } | { symbol: SymbolName; recovered: true };
@@ -34,20 +34,24 @@ function barFrom(candle: Candle): Bar | undefined {
 }
 
 export function historyForPeriod(candles: Candle[], period: Pick<PeriodParams, 'from' | 'to' | 'countBack'>): Bar[] {
-  const bars = candles.map(barFrom).filter((bar): bar is Bar => bar !== undefined && bar.time < period.to * 1000);
+  return barsForPeriod(candles.map(barFrom).filter((bar): bar is Bar => bar !== undefined), period);
+}
+
+export function barsForPeriod(history: Bar[], period: Pick<PeriodParams, 'from' | 'to' | 'countBack'>): Bar[] {
+  const bars = history.filter(bar => bar.time < period.to * 1000);
   const inRange = bars.findIndex(bar => bar.time >= period.from * 1000);
   return bars.slice(Math.min(inRange < 0 ? bars.length : inRange, Math.max(0, bars.length - period.countBack)));
 }
 
 function symbolInfo(market: Market, mode: Mode): LibrarySymbolInfo {
-  const exchange = mode === 'demo' ? '模拟行情' : '春芽永续';
+  const exchange = mode === 'demo' ? '模拟行情' : 'Sprout 永续';
   const ticker = tickerFor(market);
   return {
     ticker, name: ticker, description: market.symbol + ' / ' + marketQuote(market) + ' 永续', type: 'crypto', session: '24x7',
     timezone: 'Etc/UTC', exchange, listed_exchange: exchange, format: 'price',
     minmov: 1, pricescale: 10 ** Math.max(2, 6 - market.szDecimals),
     has_intraday: true, has_daily: true, intraday_multipliers: ['1', '5', '15', '60', '240'],
-    daily_multipliers: ['1'], supported_resolutions: resolutions, volume_precision: 3, data_status: 'streaming',
+    daily_multipliers: ['1'], supported_resolutions: chartResolutions, volume_precision: 3, data_status: 'streaming',
   };
 }
 
@@ -186,7 +190,7 @@ export function createChartDatafeed(stream: CandleStream, markets: () => Market[
 
   const datafeed: IExternalDatafeed & IDatafeedChartApi = {
     onReady(callback) {
-      defer(() => callback({ supported_resolutions: resolutions, supports_marks: false, supports_timescale_marks: false }));
+      defer(() => callback({ supported_resolutions: chartResolutions, supports_marks: false, supports_timescale_marks: false }));
     },
     searchSymbols(query, _exchange, _type, callback) {
       const term = query.toLowerCase();

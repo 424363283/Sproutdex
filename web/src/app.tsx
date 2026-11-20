@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Button, ConfigProvider, Dropdown, Layout, theme, type ThemeConfig } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
-import { CandlestickChart, ChevronDown, CircleUserRound, Wallet } from 'lucide-react';
+import { CandlestickChart, ChevronDown, CircleUserRound, Timer, Wallet } from 'lucide-react';
 import { PublicPushProvider } from './public-push';
 import { PriceChart } from './chart';
 import { createCandleStream } from './chart-feed';
@@ -25,11 +25,19 @@ import type { WalletConnection } from './wallet';
 import { Workspace } from './workspace';
 import { EmptyState } from './empty-state';
 import { SproutIndicator } from './sprout-loading';
+import { eventRequest, type EventMarkets } from './event-contracts-api';
 
 const WalletDialog = lazy(() => import('./wallet-dialog').then(({ WalletDialog }) => ({ default: WalletDialog })));
 const AccountCenter = lazy(() => import('./account-center'));
 const FundingDialog = lazy(() => import('./funding-dialog'));
 const NoticeCenter = lazy(() => import('./notice-center'));
+const EventContracts = lazy(() => import('./event-contracts'));
+
+function currentPage() {
+  if (location.hash === '#account') return 'account';
+  if (location.hash === '#events') return 'events';
+  return 'trade';
+}
 
 const freshDraft: Draft = { side: 'buy', kind: 'market', price: '', size: '', slippage: DEFAULT_SLIPPAGE, reduceOnly: false };
 const dropdownCorners = { borderRadius: 8, borderRadiusSM: 8, borderRadiusLG: 8 };
@@ -102,15 +110,19 @@ export function App() {
 
 function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnType<typeof useMarkets> }) {
   const { markets, mode, loading } = catalog;
-  const [accountPage, setAccountPage] = useState(() => location.hash === '#account');
+  const [page, setPage] = useState(currentPage);
+  const accountPage = page === 'account';
+  const eventPage = page === 'events';
+  const tradePage = page === 'trade';
+  const [eventsAvailable, setEventsAvailable] = useState(false);
   const [selection, setSelection] = useState<SymbolName>('BTC');
   const [candleStream] = useState(createCandleStream);
   const market = markets.find(m => m.symbol === selection) ?? markets.find(m => marketSection(m));
   const [feed] = useState(createMarketFeed);
-  useMarketFeed(mode, accountPage ? undefined : market?.symbol, candleStream, feed);
+  useMarketFeed(mode, tradePage ? market?.symbol : undefined, candleStream, feed);
   const [fundingRefresh, setFundingRefresh] = useState(0);
   const tradingConfig = useTradingConfig(mode, fundingRefresh);
-  const desk = useTradeDesk(mode, accountPage ? undefined : market, tradingConfig?.fee);
+  const desk = useTradeDesk(mode, tradePage ? market : undefined, tradingConfig?.fee);
   const [fundingView, setFundingView] = useState<FundingView>();
   const [draft, setDraft] = useState(freshDraft);
   const [walletMenu, setWalletMenu] = useState(false);
@@ -125,13 +137,23 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
 
   useEffect(() => {
     function syncNavigation() {
-      const next = location.hash === '#account';
-      setAccountPage(next);
-      if (next || location.hash === '#trade') window.scrollTo(0, 0);
+      setPage(currentPage());
+      if (['#trade', '#account', '#events'].includes(location.hash)) window.scrollTo(0, 0);
     }
     window.addEventListener('hashchange', syncNavigation);
     return () => window.removeEventListener('hashchange', syncNavigation);
   }, []);
+
+  useEffect(() => {
+    if (mode !== 'testnet' || loading) return;
+    const controller = new AbortController();
+    void eventRequest<EventMarkets>('/markets', { signal: controller.signal }).then(state => {
+      if (!controller.signal.aborted && Array.isArray(state.markets)) setEventsAvailable(true);
+    }).catch(() => {
+      if (!controller.signal.aborted) setEventsAvailable(false);
+    });
+    return () => controller.abort();
+  }, [mode, loading]);
 
   const select = useCallback((symbol: SymbolName) => {
     if (symbol === current) return;
@@ -176,7 +198,7 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
     if (await desk.connect(connection)) setWalletDialog('closed');
   }
 
-  const canConnect = !desk.busy && (accountPage ? !loading : markets.length > 0);
+  const canConnect = !desk.busy && (tradePage ? markets.length > 0 : !loading);
   const walletButton = <Button className="wallet-button" disabled={!canConnect}
     aria-haspopup={connected ? 'menu' : live ? 'dialog' : undefined} aria-expanded={connected ? walletMenu : live ? walletDialog === 'open' : undefined}
     icon={<Wallet size={15} />} onClick={connected ? undefined : openWallet}>
@@ -186,14 +208,17 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
   return <Layout className={accountPage ? 'terminal-layout account-layout' : 'terminal-layout'}>
     <Layout.Header className="masthead">
       <div className="header-inner">
-        <a className="brand" href="#trade" aria-label="春芽 Sprout Perps · 永续交易">
+        <a className="brand" href="#trade" aria-label="Sprout Perps · 永续交易">
           <img className="brand-mark" src={sproutMark} alt="" width={36} height={36} />
-          <span className="brand-word"><strong>Sprout</strong><small>春芽</small></span>
+          <span className="brand-word"><strong>Sprout</strong></span>
         </a>
         <nav className="nav" aria-label="交易导航">
-          <a href="#trade" aria-label="永续交易" aria-current={!accountPage ? 'location' : undefined}>
+          <a href="#trade" aria-label="永续交易" aria-current={tradePage ? 'location' : undefined}>
             <CandlestickChart size={16} /><span>永续交易</span>
           </a>
+          {mode === 'testnet' && (eventsAvailable || eventPage) && <a href="#events" aria-label="事件合约" aria-current={eventPage ? 'location' : undefined}>
+            <Timer size={16} /><span>事件合约</span>
+          </a>}
           <a href="#account" aria-label="个人中心" aria-current={accountPage ? 'location' : undefined}>
             <CircleUserRound size={16} /><span>个人中心</span>
           </a>
@@ -231,7 +256,13 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
         onRefreshAvailability={() => setFundingRefresh(value => value + 1)} onBalanceChange={desk.refreshWalletBalances} />
     </Suspense>}
 
-    {accountPage ? <Suspense fallback={<main className="sprout-page-loading" role="status">
+    {eventPage ? <Suspense fallback={<main className="sprout-page-loading" role="status">
+      <SproutIndicator size={82} /><span>正在加载事件合约</span>
+    </main>}>
+      {mode === 'testnet' && !loading
+        ? <EventContracts key={desk.address ?? 'guest'} owner={desk.address} getProvider={desk.getFundingProvider} onConnect={openWallet} />
+        : <main className="sprout-page-loading"><span>{loading ? '正在连接测试网' : '事件合约在测试网开放'}</span></main>}
+    </Suspense> : accountPage ? <Suspense fallback={<main className="sprout-page-loading" role="status">
       <SproutIndicator size={82} /><span>正在加载个人中心</span>
     </main>}>
       <AccountCenter mode={mode} desk={desk} markets={markets} onConnect={openWallet} canConnect={canConnect} onFunding={openFunding} />

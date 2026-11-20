@@ -49,7 +49,7 @@ export function WalletDialog({ mode, open, pending, error, onClose, onConnect }:
   return <Modal open={open} centered width={416} footer={null} onCancel={onClose}
     closable={!pending} keyboard={!pending} mask={{ closable: !pending, blur: false }}
     destroyOnHidden className="wallet-dialog" title="选择钱包">
-    <p className="wallet-intro">选择钱包以查看春芽{NETWORK_LABELS[mode]}的链上交易账户。</p>
+    <p className="wallet-intro">选择钱包以查看 Sprout 上的{NETWORK_LABELS[mode]}链上交易账户。</p>
     <div className="wallet-options" aria-busy={!options}>
       {rows.map(({ id, name, icon, installUrl, connection }) => {
         const waiting = pending === connection?.connector.uid && Boolean(pending);

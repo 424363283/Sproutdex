@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"vector-perps/backend/internal/events"
 )
 
 //go:embed schema.sql
@@ -32,6 +34,7 @@ type Server struct {
 	localAuth     *staffLocalAuth
 	notices       noticeHub
 	log           *slog.Logger
+	events        *events.Service
 }
 
 type Config struct {
@@ -42,6 +45,7 @@ type Config struct {
 	OIDC              OIDCConfig
 	StaffAuthKey      string
 	Logger            *slog.Logger
+	EventsSimulation  bool
 }
 
 func New(ctx context.Context, db *sql.DB, cfg Config) (*Server, error) {
@@ -68,8 +72,12 @@ func New(ctx context.Context, db *sql.DB, cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Server{db: db, tradeOrigin: trade, adminOrigin: admin, internalToken: cfg.InternalToken,
-		oidc: client, localAuth: localAuth, log: logger, notices: noticeHub{clients: make(map[*noticeSubscription]struct{})}}, nil
+	server := &Server{db: db, tradeOrigin: trade, adminOrigin: admin, internalToken: cfg.InternalToken,
+		oidc: client, localAuth: localAuth, log: logger, notices: noticeHub{clients: make(map[*noticeSubscription]struct{})}}
+	if cfg.EventsSimulation {
+		server.events = events.New(db)
+	}
+	return server, nil
 }
 
 func Migrate(ctx context.Context, db *sql.DB) error {
@@ -82,6 +90,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, schema); err != nil {
+		return err
+	}
+	if err := events.Migrate(ctx, tx); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -157,6 +168,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /admin-api/announcements/{id}/withdraw", s.staffRequest(s.withdrawAnnouncement, true))
 	mux.HandleFunc("GET /admin-api/inbox", s.staffRequest(s.listSentMessages, false))
 	mux.HandleFunc("POST /admin-api/inbox", s.staffRequest(s.sendInboxMessage, true))
+	if s.events != nil {
+		s.registerEvents(mux)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")

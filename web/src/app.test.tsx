@@ -396,7 +396,7 @@ describe('trading desk', () => {
       expect(provider.request).not.toHaveBeenCalled();
       const dialog = document.querySelector<HTMLElement>('[role=dialog]')!;
       expect(dialog.textContent).toContain('MetaMask');
-      expect(dialog.textContent).toContain('春芽主网');
+      expect(dialog.textContent).toContain('Sprout 上的主网');
       expect(dialog.textContent).not.toMatch(/Hyperliquid|HyperCore/);
       await click('Rabby', dialog);
     } finally {

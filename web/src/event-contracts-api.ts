@@ -1,0 +1,128 @@
+export type EventSymbol = 'BTC' | 'ETH';
+export type EventMarket = {
+  symbol: EventSymbol;
+  seconds: number;
+  profitBps: number;
+  upProfitBps?: number;
+  downProfitBps?: number;
+  minAmount: string;
+  maxAmount: string;
+  enabled: boolean;
+};
+export type EventPolicy = { revision: number; enabled: boolean; maxOpen: number; markets: EventMarket[] };
+export type EventQuote = { id: string; price: string; observedAt: string };
+export type EventBar = { time: string; open: string; high: string; low: string; close: string };
+export type EventMarkets = EventPolicy & {
+  source: string;
+  serverTime: string;
+  quotes: Partial<Record<EventSymbol, EventQuote>>;
+};
+export type EventAccount = { funding: string; event: string; frozen: string; credited: boolean; open: number };
+export type EventOutcome = 'open' | 'win' | 'loss' | 'tie' | 'void';
+export const eventOutcomes: Record<EventOutcome, string> = {
+  open: '等待结算', win: '盈利', loss: '亏损', tie: '平局退款', void: '行情异常退款',
+};
+export type EventOrder = {
+  id: string;
+  address?: string;
+  revision: number;
+  symbol: EventSymbol;
+  direction: 'up' | 'down';
+  stake: string;
+  profit: string;
+  profitBps: number;
+  entryPrice: string;
+  entryObservedAt: string;
+  acceptedAt: string;
+  expiresAt: string;
+  closePrice?: string;
+  closeObservedAt?: string;
+  nextObservedAt?: string;
+  outcome: EventOutcome;
+  settledAt?: string;
+  reason?: string;
+  payout?: string;
+};
+export type EventLedger = {
+  id: string;
+  kind: string;
+  orderId?: string;
+  createdAt: string;
+  postings: { from: string; to: string; amount: string }[];
+};
+export type EventPage<T> = { items: T[]; nextCursor?: string };
+export type EventAction = { key: string; path: '/demo-credit' | '/transfers' | '/orders'; body: object };
+
+export function eventCountdown(expiresAt: string, now: number) {
+  const seconds = Math.max(0, Math.ceil((Date.parse(expiresAt) - now) / 1000));
+  return seconds > 0 ? String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0') : '等待结算';
+}
+
+export async function fetchEventPositions(owner: string, signal: AbortSignal) {
+  const orders: EventOrder[] = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const query = new URLSearchParams({ status: 'open' });
+    if (cursor) query.set('cursor', cursor);
+    const page = await eventRequest<EventPage<EventOrder>>('/orders?' + query, { owner, signal });
+    orders.push(...page.items);
+    cursor = page.nextCursor;
+    if (cursor) {
+      if (seen.has(cursor)) throw new Error('Invalid event orders cursor');
+      seen.add(cursor);
+    }
+  } while (cursor);
+  return orders;
+}
+
+export function eventProfitBps(market: EventMarket, direction: 'up' | 'down') {
+  return (direction === 'up' ? market.upProfitBps : market.downProfitBps) ?? market.profitBps;
+}
+
+const errorMessages: Record<string, string> = {
+  event_quote_unavailable: '参考行情暂不可用，请等待读取新报价。',
+  event_rules_changed: '交易规则已更新，请核对后重新确认。',
+  event_orders_paused: '此期限暂不接受新订单。',
+  event_order_limit: '已达未结算订单上限。',
+  event_order_amount_out_of_range: '请输入单笔金额范围内的数值。',
+  event_insufficient_balance: '可用模拟余额不足。',
+  event_insufficient_reserve: '平台的模拟赔付储备不足，暂不接受此笔订单。',
+  event_already_credited: '该钱包已经领取过模拟资金。',
+  event_wallet_changed: '钱包会话已变化，请重新验证当前钱包。',
+  event_testnet_session_required: '请验证当前测试网钱包。',
+  wallet_session_required: '请重新验证钱包。',
+  event_request_conflict: '此请求已对应其他操作，请刷新账户后重试。',
+  invalid_event_transfer: '请输入有效金额，最多 6 位小数。',
+  invalid_event_order: '请核对选择的期限和金额。',
+};
+
+export class EventRequestError extends Error {
+  constructor(readonly status: number, readonly code?: string) {
+    super((code && errorMessages[code]) || '暂时无法访问事件合约服务。');
+  }
+}
+
+export function eventErrorText(error: unknown) {
+  return error instanceof EventRequestError ? error.message : '网络暂不可用，请稍后重试。';
+}
+
+export async function eventRequest<T>(path: string, options: { signal?: AbortSignal; owner?: string; action?: EventAction } = {}) {
+  const timeout = AbortSignal.timeout(8000);
+  const headers = new Headers();
+  if (options.owner) headers.set('X-Sprout-Wallet', options.owner);
+  if (options.action) {
+    headers.set('Content-Type', 'application/json');
+    headers.set('Idempotency-Key', options.action.key);
+  }
+  const response = await fetch('/v1/events' + path, {
+    credentials: 'same-origin', cache: 'no-store', headers,
+    signal: options.signal ? AbortSignal.any([timeout, options.signal]) : timeout,
+    ...(options.action ? { method: 'POST', body: JSON.stringify(options.action.body) } : {}),
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({})) as { error?: string };
+    throw new EventRequestError(response.status, error.error);
+  }
+  return await response.json() as T;
+}
