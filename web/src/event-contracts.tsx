@@ -1,7 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Button, ConfigProvider, Form, Input, Modal, Segmented, Select, Table, Tag, notification } from 'antd';
+import { Button, ConfigProvider, Form, Input, Modal, Segmented, Select, Table, notification } from 'antd';
 import Decimal from 'decimal.js';
-import { Check, Plus, Settings2, Wallet } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Check, CircleAlert, Plus, Settings2, Timer, Wallet } from 'lucide-react';
+import { assetText } from './account-center-data';
 import type { Address, LiveMode } from './types';
 import type { FundingProvider } from './funding';
 import { pollWhenVisible, priceText } from './market';
@@ -96,6 +97,8 @@ export default function EventContracts({ mode, owner, getProvider, onConnect }: 
       frame = requestAnimationFrame(measure);
     });
     observer.observe(layout);
+    const marketHeader = grid.previousElementSibling;
+    if (marketHeader) observer.observe(marketHeader);
     window.addEventListener('resize', measure);
     return () => {
       observer.disconnect();
@@ -328,26 +331,28 @@ export default function EventContracts({ mode, owner, getProvider, onConnect }: 
 
   return <main className="terminal events-shell">
     {notificationHolder}
-    {assets.length > 0 && <EventMarketStrip assets={assets} ranges={rateRanges} selected={symbol} onSelect={selectMarket} />}
-    <section className="panel market-strip events-heading" aria-label="事件合约行情">
-      {selectedAsset ? <EventMarketPicker selected={selectedAsset} assets={assets} ranges={rateRanges}
-        quotes={markets?.quotes} onSelect={selectMarket} /> : <span className="muted">暂无开放标的</span>}
-      <div className="events-heading-quote">
+    <div className="panel events-market-overview">
+      {assets.length > 0 && <EventMarketStrip assets={assets} ranges={rateRanges} selected={symbol} onSelect={selectMarket} />}
+      <section className="events-heading" aria-label="事件合约行情">
+        {selectedAsset ? <EventMarketPicker selected={selectedAsset} assets={assets} ranges={rateRanges}
+          quotes={markets?.quotes} onSelect={selectMarket} /> : <span className="muted">暂无开放标的</span>}
         <dl className="market-metric">
           <dt>预言机价格</dt><dd><span>{priceText(quote?.price)}</span> {marketError ? <small title={marketError}>行情不可用</small>
             : quote && !fresh && <small>行情延迟</small>}</dd>
         </dl>
-        {market && <dl className="events-heading-rates" aria-label={market.seconds / 60 + ' 分钟净赔付率'}>
-          <div><dt>买涨</dt><dd>{eventRateText(eventProfitBps(market, 'up'))}</dd></div>
-          <div><dt>买跌</dt><dd>{eventRateText(eventProfitBps(market, 'down'))}</dd></div>
-        </dl>}
-      </div>
-      <Tag color="green">模拟 USDC · 不可兑换</Tag>
-      <Button type="primary" className="events-quick-order" aria-controls="event-order-rail" onClick={() => {
-        orderRail.current?.scrollIntoView({ block: 'start' });
-        orderRail.current?.focus({ preventScroll: true });
-      }}>下单</Button>
-    </section>
+        <div className="events-market-meta">
+          {market && <dl className="events-heading-rates" aria-label={market.seconds / 60 + ' 分钟净赔付率'}>
+            <div><dt>买涨</dt><dd>{eventRateText(eventProfitBps(market, 'up'))}</dd></div>
+            <div><dt>买跌</dt><dd>{eventRateText(eventProfitBps(market, 'down'))}</dd></div>
+          </dl>}
+          <span className="events-mode-tag" title="模拟 USDC · 不可兑换">模拟<span className="events-mode-unit">USDC</span></span>
+        </div>
+        <Button type="primary" className="events-quick-order" aria-controls="event-order-rail" onClick={() => {
+          orderRail.current?.scrollIntoView({ block: 'start' });
+          orderRail.current?.focus({ preventScroll: true });
+        }}>下单</Button>
+      </section>
+    </div>
     <div className="workspace events-grid" ref={workspace}>
       <EventChart symbol={symbol} enabled={Boolean(markets)} unavailable={Boolean(markets && !hasActiveSymbol)}
         positions={openPositions ?? noPositions} now={now}
@@ -355,43 +360,53 @@ export default function EventContracts({ mode, owner, getProvider, onConnect }: 
       <aside id="event-order-rail" ref={orderRail} className="order-rail events-rail" tabIndex={0} aria-label="事件下单与账户资金">
         <section className="panel order-panel" aria-label="事件合约下单">
           <div className="panel-head">
-            <div className="ticket-heading"><h2><Settings2 size={15} /> 下单</h2></div>
+            <div className="ticket-heading"><h2><Timer size={17} aria-hidden />下单</h2></div>
             <div className="events-ticket-actions">
               {hasActiveSymbol && <span className="ticket-account-mode">{symbol}/USD</span>}
-              <Button type="text" size="small" disabled={!markets || !parameterAsset}
+              <Button type="text" size="small" icon={<Settings2 size={14} />} disabled={!markets || !parameterAsset}
                 onClick={() => setParameterSymbol(symbol)}>交易参数</Button>
             </div>
           </div>
           <ConfigProvider theme={direction === 'down' ? sellTheme : buyTheme}>
             <Form className="ticket" data-side={direction === 'down' ? 'sell' : 'buy'} onFinish={placeOrder}>
-              {market && <div className="events-periods" role="radiogroup" aria-label="结算期限">
-                {available.map(row => <label key={row.seconds} className="events-period">
-                  <input className="sr-only" type="radio" name={periodGroup} checked={market.seconds === row.seconds}
-                    onChange={() => setSeconds(row.seconds)} />
-                  <span>{row.seconds / 60} 分钟</span>
-                </label>)}
+              {market && <div className="events-ticket-section">
+                <span className="events-field-label">结算期限</span>
+                <div className="events-periods" role="radiogroup" aria-label="结算期限">
+                  {available.map(row => <label key={row.seconds} className="events-period">
+                    <input className="sr-only" type="radio" name={periodGroup} checked={market.seconds === row.seconds}
+                      onChange={() => setSeconds(row.seconds)} />
+                    <span>{row.seconds / 60} 分钟</span>
+                  </label>)}
+                </div>
               </div>}
               <Segmented<'up' | 'down'> block size="middle" className="trade-switch side-toggle" aria-label="猜测方向"
-                options={[
-                  { value: 'up', label: '买涨' + (market ? ' / ' + eventProfitBps(market, 'up') / 100 + '%' : '') },
-                  { value: 'down', label: '买跌' + (market ? ' / ' + eventProfitBps(market, 'down') / 100 + '%' : '') },
-                ]} value={direction} onChange={setDirection} />
-              <dl className="ticket-balances">
-                <div><dt>模拟可用余额</dt><dd className={needsFunding ? 'events-balance-low' : undefined}>
-                  {balances?.event ?? '—'} <small>USDC</small>
-                </dd></div>
-                <div><dt>单笔金额</dt><dd>{market ? market.minAmount + '–' + market.maxAmount : '—'} <small>USDC</small></dd></div>
-              </dl>
-              {orderPaused ? <p className="events-ticket-note">该钱包已暂停开新单，已有订单继续结算。</p>
-                : markets && !acceptsOrders && <p className="events-ticket-note">该合约暂停接单，已有订单继续结算。</p>}
-              <Input className="field" aria-label="下注本金" prefix="本金" suffix="USDC"
-                inputMode="decimal" autoComplete="off" placeholder="输入金额" value={stake} onChange={e => setStake(e.target.value)} />
-              <div className="events-presets" role="group" aria-label="快捷金额">
-                {presets.map(value => <Button key={value}
-                  disabled={!market || value < Number(market.minAmount) || value > Number(market.maxAmount)}
-                  onClick={() => setStake(String(value))}>{value}</Button>)}
-                <Button disabled={!canUseMaximum} onClick={() => { if (maximum) setStake(maximum.toFixed()); }}>最大</Button>
+                options={(['up', 'down'] as const).map(value => {
+                  const Icon = value === 'up' ? ArrowUpRight : ArrowDownRight;
+                  return { value, label: <span className="event-side-option"><Icon size={16} aria-hidden />
+                    <strong>{value === 'up' ? '买涨' : '买跌'}</strong>
+                    {market && <small>{eventRateText(eventProfitBps(market, value))}</small>}
+                  </span> };
+                })} value={direction} onChange={setDirection} />
+              <div className="events-ticket-section">
+                <dl className="ticket-balances">
+                  <div><dt>模拟可用余额</dt><dd className={needsFunding ? 'events-balance-low' : undefined}>
+                    {assetText(balances?.event)} <small>USDC</small>
+                  </dd></div>
+                  <div><dt>单笔金额</dt><dd>{market ? assetText(market.minAmount) + '–' + assetText(market.maxAmount) : '—'} <small>USDC</small></dd></div>
+                </dl>
+                <Input className="field" aria-label="下注本金" prefix="本金" suffix="USDC"
+                  inputMode="decimal" autoComplete="off" placeholder="输入金额" value={stake} onChange={e => setStake(e.target.value)} />
+                <div className="events-presets" role="group" aria-label="快捷金额">
+                  {presets.map(value => <Button key={value} aria-pressed={stake === String(value)}
+                    disabled={!market || value < Number(market.minAmount) || value > Number(market.maxAmount)}
+                    onClick={() => setStake(String(value))}>{value}</Button>)}
+                  <Button disabled={!canUseMaximum} onClick={() => { if (maximum) setStake(maximum.toFixed()); }}>最大</Button>
+                </div>
               </div>
+              {(orderPaused || markets && !acceptsOrders) && <p className="events-ticket-note events-ticket-warning">
+                <CircleAlert size={15} aria-hidden />
+                <span>{orderPaused ? '该钱包已暂停开新单，已有订单继续结算。' : '该合约暂停接单，已有订单继续结算。'}</span>
+              </p>}
               {needsFunding ? <Button block className="events-funding-entry" icon={<Wallet size={15} />} loading={busy}
                 onClick={() => { setTransferDirection('to_event'); setFundingOpen(true); }}>
                 补充模拟资金
@@ -400,21 +415,29 @@ export default function EventContracts({ mode, owner, getProvider, onConnect }: 
                 {!owner ? '连接钱包' : !verified ? '签名验证钱包' : retry ? '重试同一请求' : confirmLabel}
               </Button>}
               <dl className="ticket-summary" aria-label="订单预览">
-                <div><dt>净赔付率</dt><dd>{selectedProfit === undefined ? '—' : selectedProfit / 100 + '%'}</dd></div>
-                <div><dt>猜对到账</dt><dd>{gain && stakeValue?.gt(0) ? stakeValue.plus(gain).toFixed() : '—'}</dd></div>
-                <div><dt>猜错损失</dt><dd>{stakeValue?.gt(0) ? stakeValue.toFixed() : '—'}</dd></div>
+                <div className="events-preview-rate"><dt>净赔付率</dt><dd>{selectedProfit === undefined ? '—' : eventRateText(selectedProfit)}</dd></div>
+                <div><dt>猜对到账</dt><dd className={gain && stakeValue?.gt(0) ? 'positive' : undefined}>
+                  {gain && stakeValue?.gt(0) ? assetText(stakeValue.plus(gain).toFixed()) : '—'}
+                </dd></div>
+                <div><dt>猜错损失</dt><dd className={stakeValue?.gt(0) ? 'negative' : undefined}>
+                  {stakeValue?.gt(0) ? assetText(stakeValue.toFixed()) : '—'}
+                </dd></div>
               </dl>
               <p className="events-ticket-note">按受理时的最新预言机价开仓，到期同价退回本金。</p>
             </Form>
           </ConfigProvider>
         </section>
         <section className="panel equity-panel events-equity" aria-label="模拟资金">
-          <div className="panel-head"><h2><Wallet size={15} /> 模拟资金</h2></div>
-          <dl className="equity-details">
-            <div><dt>平台资金</dt><dd>{balances?.funding ?? '—'} USDC</dd></div>
-            <div><dt>事件可用</dt><dd>{balances?.event ?? '—'} USDC</dd></div>
-            <div><dt>冻结本金</dt><dd>{balances?.frozen ?? '—'} USDC</dd></div>
-          </dl>
+          <div className="panel-head"><h2><Wallet size={17} aria-hidden />模拟资金</h2></div>
+          <div className="event-equity-summary">
+            <dl className="event-equity-available">
+              <dt>事件可用余额</dt><dd>{assetText(balances?.event)} <small>USDC</small></dd>
+            </dl>
+            <dl className="equity-details">
+              <div><dt>平台资金</dt><dd>{assetText(balances?.funding)} USDC</dd></div>
+              <div><dt>冻结本金</dt><dd>{assetText(balances?.frozen)} USDC</dd></div>
+            </dl>
+          </div>
           <div className="equity-actions">
             <Button className="equity-deposit" loading={signing} type={verified && !balances?.credited ? 'primary' : 'default'}
               onClick={() => verified ? setFundingOpen(true) : requestWalletAccess()}>
@@ -476,8 +499,8 @@ export default function EventContracts({ mode, owner, getProvider, onConnect }: 
       <div className="events-funding-form">
         {retry && pending.current?.path !== '/orders' && <Button loading={busy} onClick={retryAction}>重试同一请求</Button>}
         <dl className="events-balances">
-          <div><dt>平台资金账户</dt><dd>{account?.funding ?? '—'} <small>USDC</small></dd></div>
-          <div><dt>事件可用余额</dt><dd>{account?.event ?? '—'} <small>USDC</small></dd></div>
+          <div><dt>平台资金账户</dt><dd>{assetText(account?.funding)} <small>USDC</small></dd></div>
+          <div><dt>事件可用余额</dt><dd>{assetText(account?.event)} <small>USDC</small></dd></div>
         </dl>
         <Button className="events-funding-credit" size="middle" disabled={blocked || !account || account.credited}
           loading={busy && pending.current?.path === '/demo-credit'} icon={account?.credited ? <Check size={15} /> : <Plus size={15} />}

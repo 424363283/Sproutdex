@@ -158,6 +158,5 @@ it.each(['mainnet', 'testnet'] as const)('shows the payout and retries a lost ac
   const ledger = Array.from(history?.querySelectorAll<HTMLElement>('[role=tab]') ?? []).find(tab => tab.textContent === '资金流水');
   expect(ledger).toBeTruthy();
   await act(async () => ledger?.click());
-  expect(history?.querySelector('thead')?.textContent).toContain('资金变动');
-  expect(history?.querySelector('tbody')?.textContent).toContain('事件可用 → 冻结本金');
+  expect(history?.querySelector('[aria-label="资金变动"]')?.textContent).toContain('事件可用 → 冻结本金');
 });

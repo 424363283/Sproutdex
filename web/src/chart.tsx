@@ -103,10 +103,10 @@ function PerpetualChart({ market, markets, stream, mode, catalogLoading, active 
   return <TradingChart symbol={market && tickerFor(market)} active={active} loading={catalogLoading} createFeed={createFeed} />;
 }
 
-export function TradingChart({ symbol, active, loading, createFeed, volume = true, allowPageScroll = false, initialize, decorate }: {
+export function TradingChart({ symbol, active, loading, createFeed, volume = true, allowPageScroll = false, compactOnMobile = false, initialize, decorate }: {
   symbol?: string; active: boolean; loading?: boolean; createFeed: ChartFeedFactory;
   initialize?: (chart: IChartWidgetApi) => void;
-  volume?: boolean; allowPageScroll?: boolean; decorate?: (chart: IChartWidgetApi) => () => void;
+  volume?: boolean; allowPageScroll?: boolean; compactOnMobile?: boolean; decorate?: (chart: IChartWidgetApi) => () => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const widget = useRef<IChartingLibraryWidget | undefined>(undefined);
@@ -158,12 +158,18 @@ export function TradingChart({ symbol, active, loading, createFeed, volume = tru
       const initial = selected.current;
       const rootStyle = getComputedStyle(document.documentElement);
       const { background, overrides, up } = chartTheme(rootStyle);
+      const compact = compactOnMobile && container.clientWidth < 560;
+      const displayOverrides = compact ? {
+        ...overrides,
+        'paneProperties.legendProperties.showStudyTitles': false,
+        'paneProperties.legendProperties.showStudyValues': false,
+      } : overrides;
       view = new api.widget({
         container, datafeed: feed.datafeed, library_path: libraryPath, custom_css_url: '/vector-chart.css',
         symbol: initial, interval: interval.current, autosize: true, locale: 'zh',
         theme: 'dark', timezone: 'Asia/Shanghai', toolbar_bg: background,
         custom_font_family: rootStyle.getPropertyValue('--ui-font').trim(),
-        overrides, settings_overrides: overrides, studies_overrides: studiesOverrides,
+        overrides: displayOverrides, settings_overrides: displayOverrides, studies_overrides: studiesOverrides,
         loading_screen: { backgroundColor: background, foregroundColor: up },
         disabled_features: [
           'header_symbol_search', 'symbol_search_hot_key', 'header_compare', 'header_saveload', 'timeframes_toolbar',
@@ -172,13 +178,13 @@ export function TradingChart({ symbol, active, loading, createFeed, volume = tru
           ...(!volume ? ['create_volume_indicator_by_default' as const] : []),
           ...(allowPageScroll ? ['mouse_wheel_scale', 'vert_touch_drag_scroll'] as const : []),
         ],
-        enabled_features: ['disable_legend_inplace_symbol_change'],
+        enabled_features: ['disable_legend_inplace_symbol_change', ...(compact ? ['hide_left_toolbar_by_default' as const] : [])],
         favorites: { intervals: chartResolutions },
       });
       view.onChartReady(() => {
         if (disposed || !view) return;
         widget.current = view;
-        view.applyOverrides(overrides);
+        view.applyOverrides(displayOverrides);
         const chart = view.activeChart();
         if (!volume) chart.onIntervalChanged().subscribe(null, next => { interval.current = next; });
         for (const study of volume ? chart.getAllStudies() : []) {
@@ -200,7 +206,7 @@ export function TradingChart({ symbol, active, loading, createFeed, volume = tru
       view?.remove();
       feed.dispose();
     };
-  }, [createFeed, volume, allowPageScroll, initialize, attempt, hasMarket, nearViewport]);
+  }, [createFeed, volume, allowPageScroll, compactOnMobile, initialize, attempt, hasMarket, nearViewport]);
 
   useEffect(() => {
     controller.current?.setPaused(!active || document.hidden);

@@ -1,6 +1,6 @@
-import { Button, Table, Tabs, Typography, type TableColumnsType } from 'antd';
+import { Button, Tabs, Typography, type TableColumnsType } from 'antd';
 import Decimal from 'decimal.js';
-import { ArrowDownRight, ArrowRight, ArrowUpRight, ChevronDown, ScanLine, Timer, Wallet } from 'lucide-react';
+import { ArrowDownRight, ArrowRight, ArrowUpRight, ChevronDown, FileClock, Layers3, ScanLine, Timer, Wallet } from 'lucide-react';
 import { EmptyState } from './empty-state';
 import { EventAssetIcon } from './event-asset-icon';
 import {
@@ -9,9 +9,9 @@ import {
 import { priceText } from './market';
 
 const tabs = [
-  { key: 'open', label: '持仓', empty: '暂无持仓' },
-  { key: 'closed', label: '历史订单', empty: '暂无历史订单' },
-  { key: 'ledger', label: '资金流水', empty: '暂无资金流水' },
+  { key: 'open', label: '持仓', empty: '暂无持仓', icon: Layers3 },
+  { key: 'closed', label: '历史订单', empty: '暂无历史订单', icon: FileClock },
+  { key: 'ledger', label: '资金流水', empty: '暂无资金流水', icon: Wallet },
 ] as const;
 const ledgerKinds: Record<string, string> = { credit: '模拟充值', to_event: '转入事件账户', to_funding: '划回资金账户', order: '下单冻结', settlement: '订单结算' };
 const accounts: Record<string, string> = { funding: '平台资金', event: '事件可用', frozen: '冻结本金', issuance: '模拟发放', reserve: '平台储备', reserved: '预留赔付' };
@@ -24,7 +24,6 @@ export const eventRecordTime = (value: string) => dates.format(new Date(value));
 const money = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
 const usdc = (value: string) => <>{money.format(Number(value))} <small className="muted">USDC</small></>;
 
-const tableProps = { className: 'trade-table', rowKey: 'id', size: 'small', pagination: false, scroll: { x: 'max-content' } } as const;
 export const eventLedgerColumns: TableColumnsType<EventLedger> = [
   { title: '时间', key: 'createdAt', className: 'trade-number', render: (_, entry) => eventRecordTime(entry.createdAt) },
   { title: '类型', key: 'kind', render: (_, entry) => ledgerKinds[entry.kind] ?? entry.kind },
@@ -58,11 +57,10 @@ export function EventHistory({
   const tab = tabs.find(item => item.key === view)!;
   const accessLabel = connected ? '签名验证钱包' : '连接钱包';
   const orders = verified && items?.kind === 'orders' ? items.data.items : [];
-  const emptyClass = view === 'ledger' ? undefined : 'events-records-empty';
   const empty = !verified
-    ? <EmptyState variant="table" className={emptyClass} icon={Wallet} title={accessLabel + '后查看' + tab.label}
+    ? <EmptyState variant="table" className="events-records-empty" icon={Wallet} title={accessLabel + '后查看' + tab.label}
       action={<Button className="trade-action" loading={signing} onClick={onAccess}>{accessLabel}</Button>} />
-    : <EmptyState variant="table" className={emptyClass}
+    : <EmptyState variant="table" className="events-records-empty" icon={tab.icon}
       title={error || (items ? tab.empty : '正在加载' + tab.label)} loading={!error && !items} />;
 
   let content;
@@ -72,8 +70,23 @@ export function EventHistory({
         selected={selectedOrderId === order.id} onLocate={onLocate} />)}
     </ul> : empty;
   } else if (view === 'ledger') {
-    content = <Table<EventLedger> {...tableProps} columns={eventLedgerColumns}
-      dataSource={verified && items?.kind === 'ledger' ? items.data.items : []} locale={{ emptyText: empty }} />;
+    content = verified && items?.kind === 'ledger' && items.data.items.length
+      ? <ul className="event-ledger-list" aria-label="资金流水明细">
+        {items.data.items.map(entry => <li key={entry.id} className="event-ledger-entry">
+          <header>
+            <div><strong>{ledgerKinds[entry.kind] ?? entry.kind}</strong>
+              {entry.orderId && <OrderId id={entry.orderId} />}
+            </div>
+            <time dateTime={entry.createdAt}>{eventRecordTime(entry.createdAt)}</time>
+          </header>
+          <ul className="event-ledger-postings" aria-label="资金变动">
+            {entry.postings.map((posting, index) => <li key={index}>
+              <span>{accounts[posting.from] ?? posting.from} → {accounts[posting.to] ?? posting.to}</span>
+              <strong>{usdc(posting.amount)}</strong>
+            </li>)}
+          </ul>
+        </li>)}
+      </ul> : empty;
   } else {
     content = orders.length ? <ul className="event-settlements" aria-label="历史订单列表">
       {orders.map(order => <SettlementCard key={order.id} order={order}
@@ -84,9 +97,9 @@ export function EventHistory({
   return <section className="panel history-panel events-history" aria-label="事件订单和资金流水">
     <Tabs activeKey={view} onChange={key => onNavigate(key as EventHistoryView)} tabBarGutter={4}
       className="view-tabs portfolio-tabs"
-      items={tabs.map(({ key, label }) => ({
+      items={tabs.map(({ key, label, icon: Icon }) => ({
         key,
-        label: <span className="portfolio-tab">{label}{key === 'open' && openCount !== undefined &&
+        label: <span className="portfolio-tab"><Icon size={14} aria-hidden />{label}{key === 'open' && openCount !== undefined &&
           <span className="portfolio-tab-count">{openCount}</span>}</span>,
         children: key !== view ? null : <>
           {content}

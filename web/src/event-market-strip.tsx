@@ -52,7 +52,7 @@ export function EventMarketStrip({ assets, ranges, selected, onSelect }: Props) 
     element.scrollBy({ left: direction * element.clientWidth * .75, behavior });
   }
 
-  return <section className="panel event-market-strip" aria-label="事件合约快捷切换">
+  return <section className="event-market-strip" aria-label="事件合约快捷切换">
     <div className="event-market-viewport" ref={viewport} onScroll={updateEdges}>
       <div className="event-market-cards" ref={content}>
         {assets.map(asset => <button type="button" key={asset.symbol} className="event-market-card"

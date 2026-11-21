@@ -152,7 +152,7 @@ export function EventMarketPicker({ selected, assets, ranges, quotes, onSelect }
         aria-label={'切换事件合约，当前 ' + selected.symbol + '/USD'} aria-haspopup="dialog" aria-expanded={open}
         aria-controls={open ? dialogId : undefined} onKeyDown={onEscape}>
         <EventAssetIcon symbol={selected.symbol} />
-        <span className="market-name"><strong>{selected.symbol}<span> / USD</span></strong><small>{selected.name}</small></span>
+        <span className="market-name"><strong>{selected.symbol}<span>/USD</span></strong><small>{selected.name}</small></span>
         <ChevronDown size={15} />
       </Button>
     </Popover>

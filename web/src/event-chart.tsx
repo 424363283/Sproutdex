@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { Button } from 'antd';
+import { CandlestickChart } from 'lucide-react';
 import type { EntityId, IChartWidgetApi } from '../public/charting_library/charting_library';
-import { ChartPanel, TradingChart, type ChartFeedFactory } from './chart';
+import { TradingChart, type ChartFeedFactory } from './chart';
 import { EmptyState } from './empty-state';
 import { createEventChartFeed, eventTicker } from './event-chart-feed';
 import type { EventOrder, EventSymbol } from './event-contracts-api';
@@ -82,14 +83,18 @@ export function EventChart({ symbol, enabled, unavailable, positions, now, marke
     };
   }, [replay, symbol]);
 
-  return <ChartPanel id="event-contract-chart" label={symbol + ' 事件行情'} renderPrice={active => <>
+  return <section id="event-contract-chart" className="panel chart-panel events-price-panel" aria-label={symbol + ' 事件行情'}>
+    <header className="panel-head">
+      <h2><CandlestickChart size={17} aria-hidden />价格走势</h2>
+      <span className="chart-provider">TradingView</span>
+    </header>
     {marker && <div className="events-chart-marker">
       <span>订单 #{marker.id} · 入场价 {priceText(marker.entryPrice)}
         {marker.closePrice && <> · 到期价 {priceText(marker.closePrice)}</>}</span>
       <Button type="text" onClick={onClearMarker}>{replay ? '返回实时行情' : '关闭定位'}</Button>
     </div>}
     {unavailable ? <div className="chart-wrap"><EmptyState title="暂无开放标的" variant="chart" /></div> :
-      <TradingChart symbol={enabled ? eventTicker(symbol) : undefined} active={active} loading={!enabled}
-        createFeed={createFeed} volume={false} allowPageScroll initialize={addMovingAverages} decorate={decorate} />}
-  </>} />;
+      <TradingChart symbol={enabled ? eventTicker(symbol) : undefined} active loading={!enabled}
+        createFeed={createFeed} volume={false} allowPageScroll compactOnMobile initialize={addMovingAverages} decorate={decorate} />}
+  </section>;
 }
