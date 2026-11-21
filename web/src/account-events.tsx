@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type MouseEventHandler } from 'react';
 import { Alert, Button, Segmented, Table, Tag, type TableColumnsType } from 'antd';
 import Decimal from 'decimal.js';
 import { ArrowRight, ChevronLeft, ChevronRight, EyeOff, Timer, Wallet } from 'lucide-react';
@@ -23,9 +23,10 @@ type Props = {
   canConnect: boolean;
   hidden: boolean;
   revision: number;
+  followPageLink: MouseEventHandler<HTMLElement>;
 };
 
-export default function AccountEvents({ mode, owner, getProvider, onConnect, canConnect, hidden, revision }: Props) {
+export default function AccountEvents({ mode, owner, getProvider, onConnect, canConnect, hidden, revision, followPageLink }: Props) {
   const [verified, setVerified] = useEventWalletSession(mode, owner);
   const [signing, setSigning] = useState(false);
   const [error, setError] = useState<string>();
@@ -46,7 +47,7 @@ export default function AccountEvents({ mode, owner, getProvider, onConnect, can
   return <section className="account-events" aria-label="事件合约账户">
     <header className="account-events-heading">
       <div><h3>事件合约账户</h3><Tag>模拟 USDC</Tag></div>
-      <Button href="#events" icon={<ArrowRight size={15} />} iconPlacement="end">前往事件交易</Button>
+      <Button href="/events" onClick={followPageLink} icon={<ArrowRight size={15} />} iconPlacement="end">前往事件交易</Button>
     </header>
     {hidden ? <EmptyState icon={EyeOff} title="资产数据已隐藏" />
       : !owner ? <EmptyState icon={Wallet} title="连接钱包后查看事件合约账户"

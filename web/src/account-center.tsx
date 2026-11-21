@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useMemo, useRef, useState, type MouseEventHandler } from 'react';
 import { Button, Modal, Segmented, Table, Tabs, Tooltip } from 'antd';
 import {
   ArrowDownToLine, ArrowRight, ArrowUpFromLine, BookOpenText, ChartNoAxesCombined, CircleCheck, Coins,
@@ -32,12 +32,12 @@ const emptySeries: [number, string][] = [];
 
 type Props = {
   mode: Mode; desk: TradeDesk; markets: Market[]; eventsAvailable: boolean;
-  onConnect: () => void; canConnect: boolean; onFunding: (view: FundingView) => void;
+  onConnect: () => void; canConnect: boolean; onFunding: (view: FundingView) => void; followPageLink: MouseEventHandler<HTMLElement>;
 };
 type DetailsTab = 'funding' | 'contracts' | 'events' | 'spot' | 'ledger';
 type ContractTab = (typeof contractTabs)[number]['value'];
 
-export default function AccountCenter({ mode, desk, markets, eventsAvailable, onConnect, canConnect, onFunding }: Props) {
+export default function AccountCenter({ mode, desk, markets, eventsAvailable, onConnect, canConnect, onFunding, followPageLink }: Props) {
   const [accountTab, setAccountTab] = useState<DetailsTab>('funding');
   const [contractTab, setContractTab] = useState<ContractTab>('assets');
   const [range, setRange] = useState<(typeof ranges)[number]['value']>('week');
@@ -262,7 +262,8 @@ export default function AccountCenter({ mode, desk, markets, eventsAvailable, on
         ...(!demo && eventsAvailable ? [{
           key: 'events', label: '事件合约', icon: <Timer size={15} aria-hidden="true" />,
           children: <AccountEvents key={mode + '/' + (owner ?? '')} mode={mode} owner={owner}
-            getProvider={desk.getFundingProvider} onConnect={onConnect} canConnect={canConnect} hidden={hidden} revision={refresh} />,
+            getProvider={desk.getFundingProvider} onConnect={onConnect} canConnect={canConnect}
+            hidden={hidden} revision={refresh} followPageLink={followPageLink} />,
         }] : []),
         { key: 'spot', label: '现货账户', icon: <Coins size={15} aria-hidden="true" />,
           children: <EmptyState icon={Coins} title="Sprout 现货交易待开通" /> },

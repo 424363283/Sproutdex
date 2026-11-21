@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button, ConfigProvider, Form, Input, Modal, Segmented, Select, Table, Tag, notification } from 'antd';
 import Decimal from 'decimal.js';
 import { Check, Plus, Settings2, Wallet } from 'lucide-react';
@@ -8,6 +8,7 @@ import { pollWhenVisible, priceText } from './market';
 import { EventChart } from './event-chart';
 import { EventHistory } from './event-history';
 import { EventAssetIcon } from './event-asset-icon';
+import { EventMarketPicker, eventRateText } from './event-market-picker';
 import { buyTheme, sellTheme } from './ticket-theme';
 import { useEventWalletSession, verifyEventWallet, walletNeedsVerification } from './event-wallet-session';
 import {
@@ -18,7 +19,6 @@ import {
 import './event-contracts.css';
 
 const amounts = /^[0-9]{1,7}(\.[0-9]{1,6})?$/;
-const payoutPercent = new Intl.NumberFormat('zh-CN', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 2 });
 const presets = [5, 10, 25, 50];
 const noPositions: EventOrder[] = [];
 const requestNotice = 'events-request';
@@ -26,14 +26,6 @@ const readNotice = 'events-read';
 const walletNotice = 'events-wallet';
 
 type Props = { mode: LiveMode; owner?: Address; getProvider: FundingProvider; onConnect: () => void };
-
-function payoutRange(markets: EventMarket[]) {
-  if (!markets.length) return;
-  const rates = markets.flatMap(row => [eventProfitBps(row, 'up'), eventProfitBps(row, 'down')]);
-  const min = Math.min(...rates);
-  const max = Math.max(...rates);
-  return payoutPercent.format(min / 10000) + '–' + payoutPercent.format(max / 10000);
-}
 
 function pendingKey(owner: Address) { return 'sprout:event-request:' + owner; }
 
@@ -273,6 +265,7 @@ export default function EventContracts({ mode, owner, getProvider, onConnect }: 
   const assets = markets ? configuredAssets.filter(asset => enabledMarkets.some(row => row.symbol === asset.symbol)) : configuredAssets;
   const symbol = chartOrder?.symbol ?? (assets.some(asset => asset.symbol === preferredSymbol) ? preferredSymbol : assets[0]?.symbol ?? 'BTC');
   const hasActiveSymbol = assets.length > 0 || Boolean(chartOrder);
+  const selectedAsset = hasActiveSymbol ? configuredAssets.find(asset => asset.symbol === symbol) : undefined;
   const parameterAsset = assets.find(asset => asset.symbol === parameterSymbol) ?? assets[0];
   const available = enabledMarkets.filter(row => row.symbol === symbol).sort((a, b) => a.seconds - b.seconds);
   const market = available.find(row => row.seconds === seconds) ?? available.find(row => row.seconds === 300) ?? available[0];
@@ -334,26 +327,18 @@ export default function EventContracts({ mode, owner, getProvider, onConnect }: 
   return <main className="terminal events-shell">
     {notificationHolder}
     <section className="panel market-strip events-heading" aria-label="事件合约行情">
-      {assets.length > 0 ? <div className="events-markets" role="group" aria-label="标的"
-        style={{ '--events-market-width': assets.length * 158 - 8 + 'px' } as CSSProperties}>
-        {assets.map(asset => {
-          const range = payoutRange(enabledMarkets.filter(row => row.symbol === asset.symbol));
-          return <Button className="market-trigger" type="text" key={asset.symbol} aria-pressed={asset.symbol === symbol}
-            title={range && eventAssetLabel(asset) + ' · 净赔付率 ' + range} onClick={() => selectMarket(asset.symbol)}>
-            <EventAssetIcon symbol={asset.symbol} />
-            <span className="market-name">
-              <strong>{asset.oracleSymbol === asset.symbol ? asset.symbol + '/USD' : asset.name}</strong>
-              <small className="events-market-payout" data-available={Boolean(range)}>
-                {range && <span className="sr-only">净赔付率 </span>}{range ?? '—'}
-              </small>
-            </span>
-          </Button>;
-        })}
-      </div> : <span className="muted">暂无开放标的</span>}
-      <dl className="market-metric">
-        <dt>预言机价格</dt><dd>{priceText(quote?.price)} {marketError ? <small title={marketError}>行情不可用</small>
-          : quote && !fresh && <small>行情延迟</small>}</dd>
-      </dl>
+      {selectedAsset ? <EventMarketPicker selected={selectedAsset} assets={assets} markets={enabledMarkets}
+        quotes={markets?.quotes} onSelect={selectMarket} /> : <span className="muted">暂无开放标的</span>}
+      <div className="events-heading-quote">
+        <dl className="market-metric">
+          <dt>预言机价格</dt><dd><span>{priceText(quote?.price)}</span> {marketError ? <small title={marketError}>行情不可用</small>
+            : quote && !fresh && <small>行情延迟</small>}</dd>
+        </dl>
+        {market && <dl className="events-heading-rates" aria-label={market.seconds / 60 + ' 分钟净赔付率'}>
+          <div><dt>买涨</dt><dd>{eventRateText(eventProfitBps(market, 'up'))}</dd></div>
+          <div><dt>买跌</dt><dd>{eventRateText(eventProfitBps(market, 'down'))}</dd></div>
+        </dl>}
+      </div>
       <Tag color="green">模拟 USDC · 不可兑换</Tag>
       <Button type="primary" className="events-quick-order" aria-controls="event-order-rail" onClick={() => {
         orderRail.current?.scrollIntoView({ block: 'start' });

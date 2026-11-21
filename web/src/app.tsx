@@ -26,18 +26,13 @@ import { Workspace } from './workspace';
 import { EmptyState } from './empty-state';
 import { SproutIndicator } from './sprout-loading';
 import { eventRequest, type EventMarkets } from './event-contracts-api';
+import { useTerminalNavigation } from './terminal-navigation';
 
 const WalletDialog = lazy(() => import('./wallet-dialog').then(({ WalletDialog }) => ({ default: WalletDialog })));
 const AccountCenter = lazy(() => import('./account-center'));
 const FundingDialog = lazy(() => import('./funding-dialog'));
 const NoticeCenter = lazy(() => import('./notice-center'));
 const EventContracts = lazy(() => import('./event-contracts'));
-
-function currentPage() {
-  if (location.hash === '#account') return 'account';
-  if (location.hash === '#events') return 'events';
-  return 'trade';
-}
 
 const freshDraft: Draft = { side: 'buy', kind: 'market', price: '', size: '', slippage: DEFAULT_SLIPPAGE, reduceOnly: false };
 const dropdownCorners = { borderRadius: 8, borderRadiusSM: 8, borderRadiusLG: 8 };
@@ -110,7 +105,7 @@ export function App() {
 
 function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnType<typeof useMarkets> }) {
   const { markets, mode, loading } = catalog;
-  const [page, setPage] = useState(currentPage);
+  const { page, followPageLink } = useTerminalNavigation();
   const accountPage = page === 'account';
   const eventPage = page === 'events';
   const tradePage = page === 'trade';
@@ -134,15 +129,6 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
   const address = desk.address ? desk.address.slice(0, 6) + '…' + desk.address.slice(-4) : '模拟账户';
   const current = market?.symbol;
   const quote = marketQuote(market);
-
-  useEffect(() => {
-    function syncNavigation() {
-      setPage(currentPage());
-      if (['#trade', '#account', '#events'].includes(location.hash)) window.scrollTo(0, 0);
-    }
-    window.addEventListener('hashchange', syncNavigation);
-    return () => window.removeEventListener('hashchange', syncNavigation);
-  }, []);
 
   useEffect(() => {
     if (!live || loading) return;
@@ -208,18 +194,18 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
   return <Layout className={accountPage ? 'terminal-layout account-layout' : 'terminal-layout'}>
     <Layout.Header className="masthead">
       <div className="header-inner">
-        <a className="brand" href="#trade" aria-label="Sprout Perps · 永续交易">
+        <a className="brand" href="/trade" onClick={followPageLink} aria-label="Sprout Perps · 永续交易">
           <img className="brand-mark" src={sproutMark} alt="" width={36} height={36} />
           <span className="brand-word"><strong>Sprout</strong></span>
         </a>
         <nav className="nav" aria-label="交易导航">
-          <a href="#trade" aria-label="永续交易" aria-current={tradePage ? 'location' : undefined}>
+          <a href="/trade" onClick={followPageLink} aria-label="永续交易" aria-current={tradePage ? 'location' : undefined}>
             <CandlestickChart size={16} /><span>永续交易</span>
           </a>
-          {live && (eventsAvailable || eventPage) && <a href="#events" aria-label="事件合约" aria-current={eventPage ? 'location' : undefined}>
+          {live && (eventsAvailable || eventPage) && <a href="/events" onClick={followPageLink} aria-label="事件合约" aria-current={eventPage ? 'location' : undefined}>
             <Timer size={16} /><span>事件合约</span>
           </a>}
-          <a href="#account" aria-label="个人中心" aria-current={accountPage ? 'location' : undefined}>
+          <a href="/account" onClick={followPageLink} aria-label="个人中心" aria-current={accountPage ? 'location' : undefined}>
             <CircleUserRound size={16} /><span>个人中心</span>
           </a>
         </nav>
@@ -234,7 +220,7 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
           </span>
           {connected ? <Dropdown trigger={['click']} placement="bottomRight" autoFocus open={walletMenu} onOpenChange={setWalletMenu} classNames={{ root: 'terminal-menu' }}
             menu={{ 'aria-label': '钱包操作', items: [
-              { key: 'account', label: <a href="#account">个人中心</a> },
+              { key: 'account', label: <a href="/account" onClick={followPageLink}>个人中心</a> },
               { key: 'disconnect', label: '断开连接', onClick: disconnectWallet },
             ] }}>
             {walletButton}
@@ -266,7 +252,7 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
       <SproutIndicator size={82} /><span>正在加载个人中心</span>
     </main>}>
       <AccountCenter mode={mode} desk={desk} markets={markets} eventsAvailable={eventsAvailable}
-        onConnect={openWallet} canConnect={canConnect} onFunding={openFunding} />
+        onConnect={openWallet} canConnect={canConnect} onFunding={openFunding} followPageLink={followPageLink} />
     </Suspense> : <Layout.Content id="trade" className="terminal">
       <MarketStrip feed={feed} symbol={current} quote={quote} motion={motion}
         picker={<MarketPicker mode={mode} market={market} markets={markets} loading={loading} onSelect={select} />} />

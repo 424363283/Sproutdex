@@ -108,7 +108,7 @@ describe('trading desk', () => {
   it('offers simulated events alongside the mainnet trading desk', async () => {
     await load('mainnet', true);
     expect(host.querySelector('.market-mode')?.textContent).toContain('主网');
-    expect(host.querySelector('a[aria-label="事件合约"]')?.getAttribute('href')).toBe('#events');
+    expect(host.querySelector('a[aria-label="事件合约"]')?.getAttribute('href')).toBe('/events');
   });
 
   it('defaults to market and lets a zero-balance user adjust a percentage and inspect leverage', async () => {
