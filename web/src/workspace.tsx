@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { GripVertical } from 'lucide-react';
 import { Responsive, cloneLayout, getBreakpointFromWidth, moveElement, useContainerWidth, verticalCompactor, type Layout, type LayoutItem } from 'react-grid-layout';
 import 'react-grid-layout/css/styles.css';
+import { TradingShortcuts } from './mobile-terminal';
 
 const storageKey = 'vector-perps.workspace.v6';
 const breakpoints = { wide: 1240, desktop: 874, tablet: 531, phone: 0 };
@@ -222,7 +223,22 @@ export function WorkspaceGrip({ label }: { label: string }) {
   </button>;
 }
 
-export function Workspace({ chart, book, order, portfolio }: Record<Panel, ReactNode>) {
+type WorkspaceProps = Record<Panel, ReactNode>;
+
+export function Workspace({ mobile, ...panels }: WorkspaceProps & { mobile: boolean }) {
+  if (!mobile) return <AdjustableWorkspace {...panels} />;
+
+  return <div className="workspace-shell mobile-workspace-shell">
+    <TradingShortcuts chart="mobile-trade-chart" portfolio="mobile-trade-portfolio"
+      order="mobile-trade-order" book="mobile-trade-book" />
+    <div className="workspace mobile-workspace">
+      {(['chart', 'portfolio', 'order', 'book'] as const).map(panel => <div key={panel} id={'mobile-trade-' + panel}
+        data-workspace-panel={panel} className="workspace-cell mobile-section-target" tabIndex={-1}>{panels[panel]}</div>)}
+    </div>
+  </div>;
+}
+
+function AdjustableWorkspace({ chart, book, order, portfolio }: WorkspaceProps) {
   const initialWidth = document.documentElement.clientWidth || window.innerWidth;
   const { width, containerRef, measureWidth } = useContainerWidth({ initialWidth });
   const containerWidth = width || initialWidth;

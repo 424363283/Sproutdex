@@ -8,6 +8,7 @@ import type { FundingProvider } from './funding';
 import { pollWhenVisible, priceText } from './market';
 import { EventChart } from './event-chart';
 import { EventHistory } from './event-history';
+import { revealTradingSection, TradingShortcuts } from './mobile-terminal';
 import { EventAssetIcon } from './event-asset-icon';
 import { EventMarketPicker } from './event-market-picker';
 import { EventMarketStrip } from './event-market-strip';
@@ -81,7 +82,6 @@ export default function EventContracts({ mode, owner, getProvider, onConnect }: 
   const lock = useRef(false);
   const [busy, setBusy] = useState(false);
   const workspace = useRef<HTMLDivElement>(null);
-  const orderRail = useRef<HTMLElement>(null);
 
   useLayoutEffect(() => {
     const grid = workspace.current;
@@ -349,17 +349,16 @@ export default function EventContracts({ mode, owner, getProvider, onConnect }: 
           </dl>
           <span className="events-mode-tag" title="模拟 USDC · 不可兑换">模拟<span className="events-mode-unit">USDC</span></span>
         </div>
-        <Button type="primary" className="events-quick-order" aria-controls="event-order-rail" onClick={() => {
-          orderRail.current?.scrollIntoView({ block: 'start' });
-          orderRail.current?.focus({ preventScroll: true });
-        }}>下单</Button>
+        <Button type="primary" className="events-quick-order" aria-controls="event-order-rail"
+          onClick={() => revealTradingSection('event-order-rail')}>下单</Button>
       </section>
     </div>
+    <TradingShortcuts chart="event-contract-chart" portfolio="event-history" order="event-order-rail" />
     <div className="workspace events-grid" ref={workspace}>
       <EventChart symbol={symbol} enabled={Boolean(markets)} unavailable={Boolean(markets && !hasActiveSymbol)}
         positions={openPositions ?? noPositions} now={now}
         marker={focusedOrder?.symbol === symbol ? focusedOrder : undefined} onClearMarker={() => setChartOrder(undefined)} />
-      <aside id="event-order-rail" ref={orderRail} className="order-rail events-rail" tabIndex={0} aria-label="事件下单与账户资金">
+      <aside id="event-order-rail" className="order-rail events-rail mobile-section-target" tabIndex={-1} aria-label="事件下单与账户资金">
         <section className="panel order-panel" aria-label="事件合约下单">
           <div className="panel-head">
             <div className="ticket-heading"><h2><Timer size={17} aria-hidden />下单</h2></div>

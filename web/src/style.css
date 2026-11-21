@@ -75,7 +75,7 @@ a { color: inherit; text-decoration: none; }
   border: 1px solid transparent; border-radius: var(--dropdown-radius);
 }
 .nav a:hover { color: var(--accent-hover); background: var(--accent-surface); }
-.nav a[aria-current=location] { color: var(--accent-strong); background: var(--accent-selected); border-color: var(--accent-border); }
+.nav a[aria-current=page] { color: var(--accent-strong); background: var(--accent-selected); border-color: var(--accent-border); }
 .nav a svg { flex: none; }
 .wallet-wrap { margin-left: auto; display: flex; align-items: center; gap: var(--ui-padding); }
 .market-mode {
@@ -603,8 +603,6 @@ button.depth-row:focus-visible { outline-offset: -2px; }
   .market-metric dd { font-size: var(--type-caption); }
   .market-metric small { margin-left: 2px; }
 }
-@media (max-width: 720px) {
-}
 @media (max-width: 620px) {
   :root { --terminal-inset: 6px; }
   .masthead.ant-layout-header { min-height: 51px; }
@@ -612,8 +610,6 @@ button.depth-row:focus-visible { outline-offset: -2px; }
   .brand { gap: 5px; }
   .brand-word strong { font-size: .975rem; }
   .brand-mark { width: 29px; height: 29px; }
-  .nav a { min-width: 32px; min-height: 32px; padding-inline: 6px; }
-  .nav a span { display: none; }
   .wallet-wrap { gap: 5px; }
   .market-mode { font-size: .625rem; padding-inline: 4px; gap: 4px; }
   .wallet-button.ant-btn { gap: 3px; font-size: .6875rem; min-height: 30px; padding-inline: 6px; }

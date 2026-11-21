@@ -65,11 +65,11 @@ function chartTheme(style: CSSStyleDeclaration) {
 const volumeColors = { 'volume.color.0': '#a94b65', 'volume.color.1': '#2d927a', 'volume.transparency': 50 };
 const studiesOverrides = Object.fromEntries(Object.entries(volumeColors).map(([key, value]) => ['volume.' + key, value]));
 
-type ChartProps = { market?: Market; markets: Market[]; stream: CandleStream; mode: Mode; catalogLoading: boolean };
+type ChartProps = { market?: Market; markets: Market[]; stream: CandleStream; mode: Mode; catalogLoading: boolean; mobile?: boolean };
 const FundingChart = lazy(() => import('./funding-chart'));
 
 export const PriceChart = memo(function PriceChart(props: ChartProps) {
-  return <ChartPanel id="chart-panel" label="行情图表" draggable
+  return <ChartPanel id="chart-panel" label="行情图表" draggable={!props.mobile}
     renderPrice={active => <PerpetualChart {...props} active={active} />}
     renderFunding={() => <Suspense fallback={<EmptyState className="chart-suspense" variant="chart" title="正在加载资金费" loading />}>
       <FundingChart key={props.market?.symbol} symbol={props.market?.symbol} mode={props.mode} />
@@ -92,7 +92,7 @@ export function ChartPanel({ id, label, draggable, renderPrice, renderFunding }:
 
 export type ChartFeedFactory = (reset: () => void, report: (issue?: ChartHistoryIssue) => void) => ReturnType<typeof createChartDatafeed>;
 
-function PerpetualChart({ market, markets, stream, mode, catalogLoading, active }: ChartProps & { active: boolean }) {
+function PerpetualChart({ market, markets, stream, mode, catalogLoading, active, mobile }: ChartProps & { active: boolean }) {
   const available = useRef(markets);
   available.current = markets;
   const createFeed = useCallback<ChartFeedFactory>((reset, report) =>
@@ -100,7 +100,8 @@ function PerpetualChart({ market, markets, stream, mode, catalogLoading, active 
       const affected = issue && available.current.find(row => row.symbol === issue.symbol);
       report(issue && affected ? { ...issue, symbol: tickerFor(affected) } : undefined);
     }), [stream, mode]);
-  return <TradingChart symbol={market && tickerFor(market)} active={active} loading={catalogLoading} createFeed={createFeed} />;
+  return <TradingChart symbol={market && tickerFor(market)} active={active} loading={catalogLoading} createFeed={createFeed}
+    allowPageScroll={mobile} compactOnMobile={mobile} />;
 }
 
 export function TradingChart({ symbol, active, loading, createFeed, volume = true, allowPageScroll = false, compactOnMobile = false, initialize, decorate }: {

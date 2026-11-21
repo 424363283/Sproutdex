@@ -1,0 +1,133 @@
+.trading-shortcuts { display: none; }
+
+@media (max-width: 767px), (max-width: 950px) and (max-height: 500px) and (pointer: coarse) {
+  :root {
+    --mobile-nav-height: 64px;
+    --mobile-nav-space: calc(var(--mobile-nav-height) + env(safe-area-inset-bottom));
+    --mobile-toolbar-height: 54px;
+  }
+
+  html:has(.terminal-layout) { scroll-padding-block-end: var(--mobile-nav-space); }
+  .terminal-layout.ant-layout {
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+    padding-block-end: var(--mobile-nav-space);
+  }
+  .terminal-layout .masthead.ant-layout-header { padding-block-start: env(safe-area-inset-top); }
+  .terminal-layout.ant-layout .header-inner { min-height: 56px; padding-inline: 12px; gap: 8px; }
+  .terminal-layout .brand { min-height: 44px; gap: 7px; }
+  .terminal-layout .brand-mark { width: 32px; height: 32px; }
+  .terminal-layout .brand-word strong { font-size: 1.0625rem; }
+  .terminal-layout .wallet-wrap { gap: 6px; }
+  .terminal-layout .notice-trigger.ant-btn { width: 44px; height: 44px; }
+  .terminal-layout .wallet-button.ant-btn {
+    min-height: 44px; padding-inline: 9px; gap: 5px; font-size: var(--type-caption); white-space: nowrap;
+  }
+  .terminal-layout .wallet-button .ant-btn-icon { display: inline-flex; }
+
+  .terminal-nav.nav {
+    position: fixed; z-index: 30; inset: auto 0 0;
+    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px;
+    min-height: var(--mobile-nav-space);
+    padding: 4px max(10px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+    border-block-start: 1px solid var(--line); background: var(--panel);
+    box-shadow: 0 -10px 24px #05090e55;
+  }
+  .terminal-nav.nav a {
+    display: flex; flex-direction: column; gap: 3px; align-self: stretch;
+    min-width: 0; min-height: 52px; padding: 3px 2px;
+    border: 0; border-radius: 10px; background: transparent;
+    color: var(--muted); font-size: .75rem; line-height: 1.25;
+  }
+  .terminal-nav.nav a[aria-current=page] { color: var(--accent-strong); font-weight: 700; }
+  .terminal-nav.nav a svg {
+    box-sizing: content-box; width: 20px; height: 20px;
+    padding: 4px 15px; border-radius: 999px;
+  }
+  .terminal-nav.nav a[aria-current=page] svg { background: var(--accent-selected); }
+  .terminal-nav.nav a:focus-visible { outline-offset: -3px; }
+  .terminal-nav.nav a:active { background: var(--accent-surface); }
+
+  .terminal#trade {
+    --terminal-inset: 9px; --ui-padding: 12px; --panel-gap: 8px;
+    --workspace-title-height: 44px; --panel-radius: 12px;
+    padding-block-start: 9px;
+  }
+  .trading-shortcuts {
+    position: sticky; z-index: 20; top: env(safe-area-inset-top);
+    display: flex; gap: 4px; min-height: var(--mobile-toolbar-height); padding: 4px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 11px;
+  }
+  .trading-shortcuts button {
+    display: flex; flex: 1 0 0; justify-content: center; align-items: center; gap: 5px;
+    min-height: 44px; min-width: 0; padding: 0 4px;
+    border: 0; border-radius: 7px; background: transparent;
+    color: var(--soft); white-space: nowrap; font-size: var(--type-control); font-weight: 600;
+  }
+  .trading-shortcuts button:active { background: var(--field); }
+  .trading-shortcuts .shortcut-order { color: var(--accent-strong); background: var(--accent-selected); }
+  .trading-shortcuts .shortcut-order:active { background: var(--accent-surface); }
+  .terminal-layout .workspace .mobile-section-target {
+    scroll-margin-block-start: calc(env(safe-area-inset-top) + var(--mobile-toolbar-height) + var(--panel-gap));
+  }
+  .mobile-section-target:focus-visible { outline-offset: -2px; }
+
+  .mobile-workspace-shell, .mobile-workspace {
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--panel-gap);
+  }
+  .mobile-workspace [data-workspace-panel=chart] { height: clamp(255px, 43dvh, 435px); }
+  .mobile-workspace [data-workspace-panel=portfolio] { height: 520px; }
+  .mobile-workspace [data-workspace-panel=book] { height: 470px; }
+  .mobile-workspace .order-rail, .mobile-workspace .ticket { height: auto; overflow: visible; }
+  .mobile-workspace .workspace-grip { display: none; }
+  .mobile-workspace .workspace-drag-handle { cursor: auto; touch-action: auto; }
+  .mobile-workspace .order-panel { overflow: visible; }
+  .mobile-workspace .ticket-settings { flex-wrap: wrap; justify-content: flex-end; }
+  .mobile-workspace :is(.ticket .ant-segmented-item-label, .ticket .quantity-field, .ticket .action-primary.ant-btn,
+    .equity-actions .ant-btn) { min-height: 44px; }
+  .mobile-workspace .ticket :is(.quantity-input, .ant-input) { font-size: 1rem; }
+  .mobile-workspace .trade-switch .ant-segmented-item-label { display: grid; place-items: center; }
+
+  .events-shell .events-heading .events-quick-order.ant-btn { display: none; }
+  .events-shell .events-heading .events-market-meta { padding-inline-end: 0; }
+  .events-shell .events-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: clamp(190px, var(--events-chart-room), min(52dvh, 460px)) var(--events-history-height) auto;
+    grid-template-areas: "chart" "history" "rail";
+    reading-flow: grid-rows;
+  }
+  .events-shell .events-ticket-actions .ant-btn { min-height: 40px; }
+  .events-shell .events-period { min-height: 44px; }
+
+  .account-layout .account-center { min-width: 0; }
+  .account-layout .account-page-actions .ant-btn,
+  .account-layout .account-funding-actions .ant-btn { min-height: 44px; }
+  .account-layout .account-page-actions .ant-btn-icon-only { width: 44px; }
+  .account-layout .account-event-records-toolbar .ant-segmented-item-label { min-height: 40px; }
+  .account-layout .account-details .ant-tabs-tab { min-height: 44px; }
+
+  :is(.wallet-dialog, .sprout-funding-modal, .events-modal) .ant-modal-close {
+    width: 44px; height: 44px; top: 4px; inset-inline-end: 4px;
+  }
+  :is(.wallet-dialog, .events-modal) .ant-modal-header { padding-inline-end: 48px; }
+  :is(.wallet-dialog, .sprout-funding-modal, .events-modal) .ant-modal-container {
+    max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    display: flex; flex-direction: column;
+  }
+  :is(.wallet-dialog, .sprout-funding-modal, .events-modal) .ant-modal-body {
+    min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  }
+  .notice-drawer .ant-drawer-header { padding-block-start: max(12px, env(safe-area-inset-top)); }
+  .notice-drawer .ant-drawer-body { padding-block-end: max(12px, env(safe-area-inset-bottom)); }
+}
+
+@media (max-width: 767px) {
+  .terminal.events-shell .events-heading {
+    grid-template-columns: minmax(0, 1fr) 42%; grid-template-areas: "picker price" "meta meta";
+  }
+  .terminal.events-shell .events-market-meta { grid-area: meta; }
+  .terminal.events-shell .events-heading .market-metric { padding: 0; border: 0; text-align: end; }
+  .terminal.events-shell .events-heading .market-metric dt { justify-content: end; }
+}
+@media (max-width: 380px) {
+  .terminal-layout .header-inner .market-mode { display: none; }
+}

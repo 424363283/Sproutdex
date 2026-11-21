@@ -523,10 +523,6 @@
   .account-event-records-toolbar .ant-segmented { width: 100%; }
   .account-event-records-toolbar .ant-segmented-item { flex: 1; }
 }
-@media (max-width: 460px) {
-  .account-layout .header-inner { gap: 6px; padding-inline: 8px; }
-  .account-layout .brand-word { display: none; }
-}
 @media (max-width: 390px) {
   .account-hero-art { width: 56%; inset-inline-end: -8px; }
   .account-hero-content { gap: 17px; }

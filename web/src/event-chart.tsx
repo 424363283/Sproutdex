@@ -83,7 +83,7 @@ export function EventChart({ symbol, enabled, unavailable, positions, now, marke
     };
   }, [replay, symbol]);
 
-  return <section id="event-contract-chart" className="panel chart-panel events-price-panel" aria-label={symbol + ' 事件行情'}>
+  return <section id="event-contract-chart" className="panel chart-panel events-price-panel mobile-section-target" tabIndex={-1} aria-label={symbol + ' 事件行情'}>
     <header className="panel-head">
       <h2><CandlestickChart size={17} aria-hidden />价格走势</h2>
       <span className="chart-provider">TradingView</span>

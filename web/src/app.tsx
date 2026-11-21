@@ -27,6 +27,7 @@ import { EmptyState } from './empty-state';
 import { SproutIndicator } from './sprout-loading';
 import { eventRequest, type EventMarkets } from './event-contracts-api';
 import { useTerminalNavigation } from './terminal-navigation';
+import { useMobileTerminal } from './mobile-terminal';
 
 const WalletDialog = lazy(() => import('./wallet-dialog').then(({ WalletDialog }) => ({ default: WalletDialog })));
 const AccountCenter = lazy(() => import('./account-center'));
@@ -106,6 +107,7 @@ export function App() {
 function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnType<typeof useMarkets> }) {
   const { markets, mode, loading } = catalog;
   const { page, followPageLink } = useTerminalNavigation();
+  const mobile = useMobileTerminal();
   const accountPage = page === 'account';
   const eventPage = page === 'events';
   const tradePage = page === 'trade';
@@ -198,14 +200,14 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
           <img className="brand-mark" src={sproutMark} alt="" width={36} height={36} />
           <span className="brand-word"><strong>Sprout</strong></span>
         </a>
-        <nav className="nav" aria-label="交易导航">
-          <a href="/trade" onClick={followPageLink} aria-label="永续交易" aria-current={tradePage ? 'location' : undefined}>
+        <nav className="nav terminal-nav" aria-label="交易导航">
+          <a href="/trade" onClick={followPageLink} aria-label="永续交易" aria-current={tradePage ? 'page' : undefined}>
             <CandlestickChart size={16} /><span>永续交易</span>
           </a>
-          {live && (eventsAvailable || eventPage) && <a href="/events" onClick={followPageLink} aria-label="事件合约" aria-current={eventPage ? 'location' : undefined}>
+          {live && (eventsAvailable || eventPage) && <a href="/events" onClick={followPageLink} aria-label="事件合约" aria-current={eventPage ? 'page' : undefined}>
             <Timer size={16} /><span>事件合约</span>
           </a>}
-          <a href="/account" onClick={followPageLink} aria-label="个人中心" aria-current={accountPage ? 'location' : undefined}>
+          <a href="/account" onClick={followPageLink} aria-label="个人中心" aria-current={accountPage ? 'page' : undefined}>
             <CircleUserRound size={16} /><span>个人中心</span>
           </a>
         </nav>
@@ -258,7 +260,8 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
         picker={<MarketPicker mode={mode} market={market} markets={markets} loading={loading} onSelect={select} />} />
 
       <Workspace
-        chart={<PriceChart market={market} markets={markets} stream={candleStream} mode={mode} catalogLoading={loading} />}
+        mobile={mobile}
+        chart={<PriceChart mobile={mobile} market={market} markets={markets} stream={candleStream} mode={mode} catalogLoading={loading} />}
         book={<OrderBook key={current} symbol={current} base={market ? marketBase(market) : '—'} quote={quote}
           mode={mode} feed={feed} sizeDecimals={market?.szDecimals}
           onPrice={price => setDraft(old => ({ ...old, price, kind: 'limit' }))} />}

@@ -94,7 +94,7 @@ export function EventHistory({
     </ul> : empty;
   }
 
-  return <section className="panel history-panel events-history" aria-label="事件订单和资金流水">
+  return <section id="event-history" className="panel history-panel events-history mobile-section-target" tabIndex={-1} aria-label="事件订单和资金流水">
     <Tabs activeKey={view} onChange={key => onNavigate(key as EventHistoryView)} tabBarGutter={4}
       className="view-tabs portfolio-tabs"
       items={tabs.map(({ key, label, icon: Icon }) => ({
