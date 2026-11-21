@@ -329,25 +329,52 @@ func userAccount(user int64, bucket string) string {
 }
 
 type Account struct {
-	Funding     string `json:"funding"`
-	Event       string `json:"event"`
-	Frozen      string `json:"frozen"`
-	Credited    bool   `json:"credited"`
-	Open        int    `json:"open"`
-	OrderPaused bool   `json:"orderPaused,omitempty"`
+	Funding         string         `json:"funding"`
+	Event           string         `json:"event"`
+	Frozen          string         `json:"frozen"`
+	Credited        bool           `json:"credited"`
+	Open            int            `json:"open"`
+	Pending         int            `json:"pending,omitempty"`
+	PendingByMarket map[string]int `json:"pendingByMarket,omitempty"`
+	OrderPaused     bool           `json:"orderPaused,omitempty"`
+	RiskMaxAmount   string         `json:"riskMaxAmount,omitempty"`
+	RiskMaxOpen     int            `json:"riskMaxOpen,omitempty"`
+	RiskExpiresAt   *time.Time     `json:"riskExpiresAt,omitempty"`
 }
 
 func (s *Service) Account(ctx context.Context, user int64) (Account, error) {
 	var result Account
 	var funding, event, frozen int64
-	err := s.db.QueryRowContext(ctx, `SELECT coalesce((SELECT balance FROM event_accounts WHERE account=$2),0),
+	var pending []byte
+	err := s.db.QueryRowContext(ctx, `WITH waiting AS (
+		SELECT (intent->>'symbol')||':'||(intent->>'seconds') AS market,count(*) AS total
+		FROM event_order_requests WHERE user_id=$1 AND order_id IS NULL AND error_code IS NULL
+			AND deadline_at>statement_timestamp() GROUP BY market
+	) SELECT coalesce((SELECT balance FROM event_accounts WHERE account=$2),0),
 		coalesce((SELECT balance FROM event_accounts WHERE account=$3),0),
 		coalesce((SELECT balance FROM event_accounts WHERE account=$4),0),
 		EXISTS(SELECT 1 FROM event_journals WHERE user_id=$1 AND kind='credit'),
-		(SELECT count(*) FROM event_orders WHERE user_id=$1 AND outcome IS NULL), `+activeRiskSQL,
+		(SELECT count(*) FROM event_orders WHERE user_id=$1 AND outcome IS NULL),
+		coalesce((SELECT sum(total) FROM waiting),0),coalesce((SELECT jsonb_object_agg(market,total) FROM waiting),'{}')`,
 		user, userAccount(user, "funding"), userAccount(user, "event"), userAccount(user, "frozen")).
-		Scan(&funding, &event, &frozen, &result.Credited, &result.Open, &result.OrderPaused)
+		Scan(&funding, &event, &frozen, &result.Credited, &result.Open, &result.Pending, &pending)
 	result.Funding, result.Event, result.Frozen = amount(funding), amount(event), amount(frozen)
+	if err != nil {
+		return result, err
+	}
+	if result.Pending > 0 {
+		if err := json.Unmarshal(pending, &result.PendingByMarket); err != nil {
+			return result, err
+		}
+	}
+	risk, err := walletRisk(ctx, s.db, user)
+	result.OrderPaused, result.RiskMaxOpen = risk.paused, risk.maxOpen
+	if risk.maxStake > 0 {
+		result.RiskMaxAmount = amount(risk.maxStake)
+	}
+	if risk.expires.Valid {
+		result.RiskExpiresAt = &risk.expires.Time
+	}
 	return result, err
 }
 
@@ -375,6 +402,14 @@ func (s *Service) userChange(ctx context.Context, user int64, key, kind, payload
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
+		}
+		var orderRequestExists bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
+			SELECT 1 FROM event_order_requests WHERE user_id=$1 AND request_key=$2)`, user, key).Scan(&orderRequestExists); err != nil {
+			return err
+		}
+		if orderRequestExists {
+			return conflict("event_request_conflict")
 		}
 		for _, bucket := range []string{"funding", "event", "frozen"} {
 			if _, err := tx.ExecContext(ctx, "INSERT INTO event_accounts(account) VALUES ($1) ON CONFLICT DO NOTHING", userAccount(user, bucket)); err != nil {

@@ -95,6 +95,15 @@ export type EventRiskPolicy = {
   enabled: boolean;
   winLimit: number;
   profitLimit: string;
+  orderLimit: number;
+  stakeLimit: string;
+  windowSeconds: number;
+  restrictedAmount: string;
+  restrictedOpen: number;
+  restrictionSeconds: number;
+  repeatAction: 'pause' | 'limit';
+  symbol: string;
+  seconds: number;
   startedAt: string;
 };
 export type EventRiskFlag = {
@@ -106,6 +115,25 @@ export type EventRiskFlag = {
   netTriggered: boolean;
   flaggedAt: string;
   releasedAt?: string;
+  expiresAt?: string;
+  source: 'auto' | 'manual';
+  stage: 'paused' | 'limited';
+  maxAmount: string;
+  maxOpen: number;
+  triggerKind: 'settlement' | 'submission' | 'manual';
+  detail: string;
+  policyRevision?: number;
+  requestMetrics?: { orderCount: number; orderLimit: number; stake: string; stakeLimit: string };
+};
+export type EventRiskNamespace = 'events' | 'real-events';
+export type EventExposureLimit = {
+  id?: number; symbol: string; seconds: number; direction: '' | 'up' | 'down'; bucketSeconds: number; maxProfit: string;
+};
+export type EventExposureHit = {
+  id: string; ruleId: number; address: string; symbol: string; seconds: number; direction: 'up' | 'down'; amount: string; decidedAt: string;
+};
+export type EventWalletRestriction = {
+  address: string; action: 'limit' | 'pause'; maxAmount: string; maxOpen: number; forSeconds: number; reason: string;
 };
 export type EventPlatformPnL = {
   net: string;
@@ -186,14 +214,19 @@ const errorMessages: Record<string, string> = {
   event_rules_changed: '事件合约配置已更新，请读取最新版本后再发布。',
   invalid_event_rules: '请检查事件合约的期限、赔付率和金额范围。',
   event_rules_permission_required: '当前账号没有发布事件合约规则的权限。',
-  invalid_event_risk_policy: '请检查连胜次数和净盈利阈值。开启风控时至少有一项阈值大于 0。',
+  invalid_event_risk_policy: '请检查触发阈值、统计窗口和限额。启用时至少设置一个触发阈值。',
   event_risk_policy_changed: '风控规则已更新，请刷新后重试。',
+  invalid_event_wallet_restriction: '请核对钱包地址、额度、时长和原因。',
+  event_risk_wallet_unknown: '该钱包尚未在此资金环境完成验证。',
+  invalid_event_exposure_limit: '请核对标的、时间和最大净赔付。',
+  event_extended_risk_unavailable: '当前运营服务缺少此风控接口，请更新服务后刷新。',
+  event_exposure_limit_missing: '这条敞口规则已被移除。',
   event_risk_permission_required: '当前账号没有修改风控规则或解除暂停的权限。',
   event_cash_reconciliation_paused: '对账尚未通过，暂不可复核出款。',
   event_cash_state_changed: '这笔提现的状态已变化，请刷新后重试。',
   event_cash_independent_approval_required: '需要由另一位管理员复核。',
   event_cash_permission_required: '当前账号没有此提现操作权限。',
-  event_risk_already_released: '该钱包的此条暂停记录已解除，请刷新列表。',
+  event_risk_already_released: '此限制已结束，请刷新列表。',
 };
 
 export class RequestError extends Error {
@@ -209,7 +242,9 @@ async function request<T>(path: string, options: RequestInit = {}, checkSession 
   if (!response.ok) {
     const error = await response.json().catch(() => ({})) as { error?: string };
     if (response.status === 401 && checkSession) window.dispatchEvent(new Event('sprout-ops-session-expired'));
-    throw new RequestError(response.status, error.error);
+    const extendedRisk = /^\/(?:real-)?events\/risk\/(?:wallets|exposure)(?:[/?]|$)/.test(path);
+    const code = error.error ?? (response.status === 404 && extendedRisk ? 'event_extended_risk_unavailable' : undefined);
+    throw new RequestError(response.status, code);
   }
   if (response.status === 204) return undefined as T;
   return await response.json() as T;
@@ -277,8 +312,59 @@ export function readEventPlatformPnL(signal: AbortSignal) {
   return request<EventPlatformPnL>('/events/orders/platform-pnl', { signal });
 }
 
-export function readEventRiskPolicy(signal: AbortSignal) {
-  return request<EventRiskPolicy>('/events/risk/settings', { signal });
+const extendedRiskDefaults = {
+  orderLimit: 0,
+  stakeLimit: '0',
+  windowSeconds: 900,
+  restrictedAmount: '2',
+  restrictedOpen: 1,
+  restrictionSeconds: 1800,
+  repeatAction: 'pause',
+  symbol: '',
+  seconds: 0,
+} satisfies Partial<EventRiskPolicy>;
+
+type ExtendedRiskKeys = keyof typeof extendedRiskDefaults;
+type RiskPolicyResponse = Omit<EventRiskPolicy, ExtendedRiskKeys> & Partial<Pick<EventRiskPolicy, ExtendedRiskKeys>>;
+export type RiskPolicySnapshot = { policy: EventRiskPolicy; supportsExtendedRisk: boolean };
+
+function riskPolicySnapshot(value: RiskPolicyResponse): RiskPolicySnapshot {
+  const supportsExtendedRisk = value.orderLimit != null && value.stakeLimit != null && value.windowSeconds != null
+    && value.restrictedAmount != null && value.restrictedOpen != null && value.restrictionSeconds != null
+    && value.repeatAction != null && value.symbol != null && value.seconds != null;
+  const { revision, enabled, winLimit, profitLimit, startedAt } = value;
+  return {
+    supportsExtendedRisk,
+    policy: {
+      revision, enabled, winLimit, profitLimit, startedAt,
+      orderLimit: value.orderLimit ?? extendedRiskDefaults.orderLimit,
+      stakeLimit: value.stakeLimit ?? extendedRiskDefaults.stakeLimit,
+      windowSeconds: value.windowSeconds ?? extendedRiskDefaults.windowSeconds,
+      restrictedAmount: value.restrictedAmount ?? extendedRiskDefaults.restrictedAmount,
+      restrictedOpen: value.restrictedOpen ?? extendedRiskDefaults.restrictedOpen,
+      restrictionSeconds: value.restrictionSeconds ?? extendedRiskDefaults.restrictionSeconds,
+      repeatAction: value.repeatAction ?? extendedRiskDefaults.repeatAction,
+      symbol: value.symbol ?? extendedRiskDefaults.symbol,
+      seconds: value.seconds ?? extendedRiskDefaults.seconds,
+    },
+  };
+}
+
+export async function readEventRiskPolicy(signal: AbortSignal, namespace: EventRiskNamespace) {
+  const result = await request<RiskPolicyResponse>('/' + namespace + '/risk/settings', { signal });
+  return riskPolicySnapshot(result);
+}
+
+export async function saveEventRiskPolicy(namespace: EventRiskNamespace, csrfToken: string, snapshot: RiskPolicySnapshot) {
+  const { revision: baseRevision, startedAt: _startedAt, ...limits } = snapshot.policy;
+  const { enabled, winLimit, profitLimit } = limits;
+  const body = snapshot.supportsExtendedRisk ? { baseRevision, ...limits } : { baseRevision, enabled, winLimit, profitLimit };
+  const result = await submit<RiskPolicyResponse>('/' + namespace + '/risk/settings', csrfToken, body);
+  return riskPolicySnapshot(result);
+}
+
+export function readEventExposureLimits(signal: AbortSignal, namespace: EventRiskNamespace) {
+  return request<EventExposureLimit[]>('/' + namespace + '/risk/exposure', { signal });
 }
 
 export function submit<T = void>(path: string, csrfToken: string, body?: unknown, method: 'POST' | 'PATCH' = 'POST') {

@@ -42,7 +42,13 @@ export type EventMarkets = EventPolicy & {
   serverTime: string;
   quotes: Partial<Record<EventSymbol, EventQuote>>;
 };
-export type EventAccount = { funding: string; event: string; frozen: string; credited: boolean; open: number; orderPaused?: boolean };
+export type EventAccount = {
+  funding: string; event: string; frozen: string; credited: boolean; open: number; orderPaused?: boolean;
+  pending?: number; pendingByMarket?: Record<string, number>; riskMaxAmount?: string; riskMaxOpen?: number; riskExpiresAt?: string;
+};
+export type EventOrderRequest = {
+  requestId?: string; orderId?: string; journalId?: string; status?: 'pending' | 'filled' | 'rejected'; errorCode?: string;
+};
 export type EventOrderTotals = { orders: number; open: number; wins: number; losses: number; ties: number; voids: number; staked: string; net: string };
 export type EventOutcome = 'open' | 'win' | 'loss' | 'tie' | 'void';
 export const eventOutcomes: Record<EventOutcome, string> = {
@@ -90,7 +96,7 @@ export async function readEventHistory(view: EventHistoryView, cursor: string, o
 
 export function eventCountdown(expiresAt: string, now: number) {
   const seconds = Math.max(0, Math.ceil((Date.parse(expiresAt) - now) / 1000));
-  return seconds > 0 ? String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0') : '等待结算';
+  return seconds > 0 ? String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0') : '结算中';
 }
 
 export async function fetchEventPositions(owner: string, signal: AbortSignal, namespace?: EventNamespace) {
@@ -140,6 +146,11 @@ const errorMessages: Record<string, string> = {
   event_quote_unavailable: '参考行情暂不可用，请等待读取新报价。',
   event_rules_changed: '交易规则已更新，请核对后重新确认。',
   event_orders_paused: '此期限暂不接受新订单。',
+  event_quote_timeout: '未能在时限内取得有效行情，本单已取消。',
+  event_price_deviation: '成交参考价超过你设定的最大偏差，请重新确认。',
+  event_risk_amount_limit: '钱包单笔额度已调整，请按当前额度重新确认。',
+  event_risk_order_limit: '已达该钱包风控订单上限，请等待现有订单结算。',
+  event_market_exposure_limit: '该市场当前已达全站赔付上限，请稍后再试。',
   event_risk_paused: '该钱包已暂停开新单，请联系运营核查。',
   event_order_limit: '已达未结算订单上限。',
   event_symbol_order_limit: '已达该币种的未结算订单总上限。',
@@ -186,4 +197,17 @@ export async function eventRequest<T>(path: string, options: { signal?: AbortSig
     throw new EventRequestError(response.status, error.error);
   }
   return await response.json() as T;
+}
+
+
+export async function waitForEventOrder(initial: EventOrderRequest, owner: string, namespace: EventNamespace) {
+  let result = initial;
+  const deadline = Date.now() + 8000;
+  while (result.status === 'pending' && result.requestId && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 400));
+    result = await eventRequest<EventOrderRequest>('/orders/requests/' + encodeURIComponent(result.requestId), { owner, namespace });
+  }
+  if (result.status === 'rejected') throw new EventRequestError(409, result.errorCode);
+  if (!result.orderId) throw new EventRequestError(503);
+  return result;
 }

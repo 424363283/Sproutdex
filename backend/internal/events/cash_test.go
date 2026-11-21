@@ -150,10 +150,10 @@ func TestCustodyEndToEndKeepsSettlementDuringMismatch(t *testing.T) {
 	feed := eventFeed(t, db)
 	eventPrice(t, db, feed, "100")
 	intent := Intent{Symbol: "BTC", Seconds: 180, Direction: "up", Amount: "10", Revision: published.Revision}
-	_, err = f.Engine.Order(ctx, user, "order-without-reserve", intent)
+	_, err = f.Engine.fillTestOrder(ctx, user, "order-without-reserve", intent)
 	requireEventError(t, err, "event_insufficient_reserve")
 	f.observe(160, coreSend(7, reserveWallet, custodyWallet, "100", 0, time.Now()))
-	order, err := f.Engine.Order(ctx, user, "order-with-reserve", intent)
+	order, err := f.Engine.fillTestOrder(ctx, user, "order-with-reserve", intent)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestCustodyEndToEndKeepsSettlementDuringMismatch(t *testing.T) {
 		t.Fatalf("profit was not reserved %+v, %v", health, err)
 	}
 	f.observe(159)
-	_, err = f.Engine.Order(ctx, user, "paused-order", intent)
+	_, err = f.Engine.fillTestOrder(ctx, user, "paused-order", intent)
 	requireEventError(t, err, "event_cash_reconciliation_paused")
 
 	expiry := time.Now().Add(-2 * time.Second).UTC().Truncate(time.Microsecond)

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Button, Modal, Space, Table, Tabs, Tag, Typography } from 'antd';
 import { errorText, readEventCashHealth, readPage, submit, type Page, type Staff } from './api';
 import EventsPage from './events';
+import EventRiskPage from './event-risk';
 
 type CustodyHealth = {
   network: 'mainnet' | 'testnet'; address: string; healthy: boolean; checkedAt: string | null; observed: string;
@@ -153,5 +154,6 @@ export default function EventCashPage({ staff }: { staff: Staff }) {
   return <Tabs items={[
     { key: 'custody', label: '对账与提现', children: <CustodyPage staff={staff} /> },
     { key: 'rules', label: '交易规则', children: <EventsPage staff={staff} namespace="real-events" /> },
+    { key: 'risk', label: '风控', children: <EventRiskPage staff={staff} namespace="real-events" /> },
   ]} />;
 }

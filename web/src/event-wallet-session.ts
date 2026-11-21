@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { EventRequestError } from './event-contracts-api';
 import type { FundingProvider } from './funding';
+import { pollWhenVisible } from './market';
 import type { Address, LiveMode } from './types';
 import { matchesWalletSession, verifyWalletSession, walletSessionChange, walletSessionRequest } from './wallet-session';
 
@@ -9,20 +10,26 @@ export function useEventWalletSession(mode: LiveMode, owner?: Address) {
   useEffect(() => {
     if (!owner) return;
     const address = owner;
-    let controller: AbortController | undefined;
+    let stop: (() => void) | undefined;
     function check() {
-      controller?.abort();
-      const active = new AbortController();
-      controller = active;
-      void walletSessionRequest('/v1/session', active.signal).then(async response => {
-        const valid = response.ok && matchesWalletSession(await response.json(), mode, address);
-        if (!active.signal.aborted) setVerified(valid);
-      }).catch(() => { if (!active.signal.aborted) setVerified(false); });
+      stop?.();
+      stop = pollWhenVisible(async signal => {
+        const response = await walletSessionRequest('/v1/session', signal);
+        if (response.status === 401) {
+          if (!signal.aborted) setVerified(false);
+        } else if (response.ok) {
+          const valid = matchesWalletSession(await response.json(), mode, address);
+          if (!signal.aborted) setVerified(valid);
+        } else {
+          return 5000;
+        }
+        return 60_000;
+      });
     }
     check();
     window.addEventListener(walletSessionChange, check);
     return () => {
-      controller?.abort();
+      stop?.();
       window.removeEventListener(walletSessionChange, check);
     };
   }, [mode, owner]);

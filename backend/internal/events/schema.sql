@@ -95,8 +95,7 @@ CREATE TABLE IF NOT EXISTS event_risk_policy (
     enabled boolean NOT NULL DEFAULT false,
     win_limit integer NOT NULL DEFAULT 0 CHECK (win_limit >= 0),
     profit_limit bigint NOT NULL DEFAULT 0 CHECK (profit_limit >= 0),
-    started_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-    CHECK (NOT enabled OR win_limit > 0 OR profit_limit > 0)
+    started_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 INSERT INTO event_risk_policy (id) VALUES (1) ON CONFLICT DO NOTHING;
 
@@ -110,7 +109,6 @@ CREATE TABLE IF NOT EXISTS event_risk_flags (
     flagged_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     released_at timestamptz
 );
-CREATE UNIQUE INDEX IF NOT EXISTS event_risk_active_user ON event_risk_flags(user_id) WHERE released_at IS NULL;
 CREATE INDEX IF NOT EXISTS event_risk_user_release ON event_risk_flags(user_id,released_at DESC) WHERE released_at IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS event_journals (
@@ -150,3 +148,60 @@ CREATE OR REPLACE TRIGGER event_postings_append_only BEFORE UPDATE OR DELETE ON 
     FOR EACH ROW EXECUTE FUNCTION event_ledger_append_only();
 
 INSERT INTO event_accounts(account) VALUES ('reserve'), ('reserved') ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS event_order_requests (
+    id bigserial PRIMARY KEY,
+    user_id bigint NOT NULL REFERENCES wallet_users(id),
+    request_key text NOT NULL,
+    intent jsonb NOT NULL,
+    stake bigint NOT NULL CHECK (stake > 0),
+    reference_price numeric NOT NULL CHECK (reference_price > 0),
+    feed_id bigint NOT NULL REFERENCES event_feeds(id),
+    received_at timestamptz NOT NULL,
+    eligible_at timestamptz NOT NULL,
+    deadline_at timestamptz NOT NULL,
+    order_id bigint REFERENCES event_orders(id),
+    error_code text,
+    decided_at timestamptz,
+    exposure_rule_id bigint,
+    UNIQUE (user_id, request_key),
+    CHECK (order_id IS NULL OR error_code IS NULL)
+);
+CREATE INDEX IF NOT EXISTS event_order_requests_due ON event_order_requests(eligible_at,id)
+    WHERE order_id IS NULL AND error_code IS NULL;
+CREATE INDEX IF NOT EXISTS event_order_requests_user_time ON event_order_requests(user_id,received_at DESC);
+CREATE INDEX IF NOT EXISTS event_order_requests_exposure_hit ON event_order_requests(id DESC) WHERE exposure_rule_id IS NOT NULL;
+
+ALTER TABLE event_risk_policy DROP CONSTRAINT IF EXISTS event_risk_policy_check;
+ALTER TABLE event_risk_policy
+    ADD COLUMN IF NOT EXISTS window_seconds integer NOT NULL DEFAULT 900,
+    ADD COLUMN IF NOT EXISTS order_limit integer NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS stake_limit bigint NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS restricted_stake bigint NOT NULL DEFAULT 2000000,
+    ADD COLUMN IF NOT EXISTS restricted_open integer NOT NULL DEFAULT 1,
+    ADD COLUMN IF NOT EXISTS restriction_seconds integer NOT NULL DEFAULT 1800,
+    ADD COLUMN IF NOT EXISTS repeat_action text NOT NULL DEFAULT 'pause',
+    ADD COLUMN IF NOT EXISTS symbol text NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS duration_seconds integer NOT NULL DEFAULT 0;
+ALTER TABLE event_risk_flags
+    ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'auto',
+    ADD COLUMN IF NOT EXISTS stage text NOT NULL DEFAULT 'paused',
+    ADD COLUMN IF NOT EXISTS max_stake bigint NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS max_open integer NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS expires_at timestamptz,
+    ADD COLUMN IF NOT EXISTS trigger_kind text NOT NULL DEFAULT 'settlement',
+    ADD COLUMN IF NOT EXISTS trigger_detail text NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS policy_revision bigint,
+    ADD COLUMN IF NOT EXISTS request_metrics jsonb;
+CREATE UNIQUE INDEX IF NOT EXISTS event_risk_active_user_source ON event_risk_flags(user_id,source) WHERE released_at IS NULL;
+DROP INDEX IF EXISTS event_risk_active_user;
+
+CREATE TABLE IF NOT EXISTS event_risk_exposure (
+    id bigserial PRIMARY KEY,
+    symbol text NOT NULL REFERENCES event_assets(symbol),
+    duration_seconds integer NOT NULL CHECK (duration_seconds >= 0),
+    direction text NOT NULL CHECK (direction IN ('', 'up', 'down')),
+    bucket_seconds integer NOT NULL CHECK (bucket_seconds >= 0),
+    max_profit bigint NOT NULL CHECK (max_profit > 0),
+    UNIQUE (symbol,duration_seconds,direction,bucket_seconds)
+);

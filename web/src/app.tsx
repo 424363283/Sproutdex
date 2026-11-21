@@ -124,7 +124,7 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
   useMarketFeed(mode, tradePage ? market?.symbol : undefined, candleStream, feed);
   const [fundingRefresh, setFundingRefresh] = useState(0);
   const tradingConfig = useTradingConfig(mode, fundingRefresh);
-  const desk = useTradeDesk(mode, tradePage ? market : undefined, tradingConfig?.fee);
+  const desk = useTradeDesk(mode, tradePage ? market : undefined, tradingConfig?.fee, !loading);
   const [fundingView, setFundingView] = useState<FundingView>();
   const [draft, setDraft] = useState(freshDraft);
   const [walletMenu, setWalletMenu] = useState(false);
@@ -213,7 +213,7 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
   const walletButton = <Button className="wallet-button" disabled={!canConnect}
     aria-haspopup={connected ? 'menu' : live ? 'dialog' : undefined} aria-expanded={connected ? walletMenu : live ? walletDialog === 'open' : undefined}
     icon={<Wallet size={15} />} onClick={connected ? undefined : openWallet}>
-    {connected ? address : live ? '连接钱包' : '启动模拟交易'}{connected && <ChevronDown size={13} />}
+    {connected ? address : desk.restoringWallet ? '正在恢复钱包' : live ? '连接钱包' : '启动模拟交易'}{connected && <ChevronDown size={13} />}
   </Button>;
 
   const picker = <MarketPicker mode={mode} market={market} markets={markets} loading={loading} onSelect={select} />;

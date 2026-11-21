@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func TestEventRiskPausesNewOrdersAndResetsAfterRelease(t *testing.T) {
+func TestEventRiskLimitsNewOrdersAndResetsAfterRelease(t *testing.T) {
 	db := eventTestDB(t)
 	ctx := context.Background()
 	s := New(db)
@@ -34,7 +34,7 @@ func TestEventRiskPausesNewOrdersAndResetsAfterRelease(t *testing.T) {
 	open := func(user int64, key string) Receipt {
 		t.Helper()
 		eventPrice(t, db, feed, "60000")
-		receipt, err := s.Order(ctx, user, key, intent)
+		receipt, err := s.fillTestOrder(ctx, user, key, intent)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -51,11 +51,11 @@ func TestEventRiskPausesNewOrdersAndResetsAfterRelease(t *testing.T) {
 			t.Fatalf("settle order %s: found=%v, %v", order.OrderID, found, err)
 		}
 	}
-	assertPaused := func(user int64, want bool) {
+	assertLimited := func(user int64, want bool) {
 		t.Helper()
 		account, err := s.Account(ctx, user)
-		if err != nil || account.OrderPaused != want {
-			t.Fatalf("wallet %d account %+v, want paused=%v, %v", user, account, want, err)
+		if err != nil || account.OrderPaused || (account.RiskMaxAmount == "2" && account.RiskMaxOpen == 1) != want {
+			t.Fatalf("wallet %d account %+v, want limited=%v, %v", user, account, want, err)
 		}
 	}
 
@@ -65,30 +65,30 @@ func TestEventRiskPausesNewOrdersAndResetsAfterRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(open(1, "risk-initial-win"), "60100")
-	assertPaused(1, false)
+	assertLimited(1, false)
 	settle(open(1, "risk-loss"), "59900")
 	settle(open(1, "risk-first-win"), "60100")
 	settle(open(1, "risk-tie"), "60000")
-	assertPaused(1, false)
+	assertLimited(1, false)
 	pending := open(1, "risk-pending-order")
 	trigger := open(1, "risk-second-win")
 	settle(trigger, "60100")
-	assertPaused(1, true)
-	assertPaused(2, false)
+	assertLimited(1, true)
+	assertLimited(2, false)
 
 	flags, err := s.RiskFlags(ctx, 0, "first", "active")
 	if err != nil || len(flags.Items) != 1 || !flags.Items[0].WinTriggered || flags.Items[0].NetTriggered ||
 		flags.Items[0].NetProfit != "7.75" || flags.Items[0].WinStreak != 2 {
 		t.Fatalf("expected one streak flag: %+v, %v", flags, err)
 	}
-	_, err = s.Order(ctx, 1, "risk-blocked-order", intent)
-	requireEventError(t, err, "event_risk_paused")
-	if replay, err := s.Order(ctx, 1, "risk-second-win", intent); err != nil || replay.OrderID != trigger.OrderID {
+	_, err = s.fillTestOrder(ctx, 1, "risk-blocked-order", intent)
+	requireEventError(t, err, "event_risk_amount_limit")
+	if replay, err := s.fillTestOrder(ctx, 1, "risk-second-win", intent); err != nil || replay.OrderID != trigger.OrderID {
 		t.Fatalf("original order replay %+v, %v", replay, err)
 	}
 	settle(pending, "59900")
 	account, err := s.Account(ctx, 1)
-	if err != nil || account.Open != 0 || !account.OrderPaused {
+	if err != nil || account.Open != 0 || account.RiskMaxOpen != 1 {
 		t.Fatalf("existing order settled while paused %+v, %v", account, err)
 	}
 	bob := open(2, "risk-other-wallet")
@@ -99,19 +99,19 @@ func TestEventRiskPausesNewOrdersAndResetsAfterRelease(t *testing.T) {
 	if err := s.ReleaseRisk(ctx, id, audit); err != nil {
 		t.Fatal(err)
 	}
-	assertPaused(1, false)
+	assertLimited(1, false)
 	released, err := s.RiskFlags(ctx, 0, "first", "released")
 	if err != nil || len(released.Items) != 1 || released.Items[0].ReleasedAt == nil {
 		t.Fatalf("release history %+v, %v", released, err)
 	}
 	settle(open(1, "risk-first-after-release"), "60100")
-	assertPaused(1, false)
+	assertLimited(1, false)
 
 	if _, err = s.SaveRiskPolicy(ctx, policy.Revision, RiskLimits{Enabled: true, WinLimit: 0, ProfitLimit: "4.25"}, audit); err != nil {
 		t.Fatal(err)
 	}
 	settle(bob, "60100")
-	assertPaused(2, true)
+	assertLimited(2, true)
 	flags, err = s.RiskFlags(ctx, 0, "second", "active")
 	if err != nil || len(flags.Items) != 1 || flags.Items[0].WinTriggered || !flags.Items[0].NetTriggered ||
 		flags.Items[0].NetProfit != "4.25" {

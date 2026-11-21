@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './app';
 import type { Mode } from './types';
 
-vi.mock('./chart', () => ({ PriceChart: () => <div>价格图表</div> }));
+vi.mock('./chart', () => ({
+  PriceChart: () => <div>价格图表</div>,
+  TradingChart: () => <div>事件图表</div>,
+}));
 vi.mock('./hyperliquid', async importOriginal => {
   const live = await importOriginal<typeof import('./hyperliquid')>();
   return {
@@ -92,6 +95,8 @@ beforeEach(() => {
   localStorage.removeItem('vector-perps.workspace.v5');
   localStorage.removeItem('vector-perps.workspace.v6');
   localStorage.removeItem('sprout.market-strip.v1');
+  localStorage.removeItem('sprout:wallet:mainnet');
+  localStorage.removeItem('sprout:wallet:testnet');
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -418,6 +423,107 @@ describe('trading desk', () => {
       'Trust Wallet', 'OKX Wallet', 'Bitget Wallet', '安装 MetaMask', '安装 Rainbow',
     ]);
     expect(request).not.toHaveBeenCalled();
+  });
+
+  it('restores an authorized wallet and its existing event session after refresh', async () => {
+    let selectedAddress = user;
+    const provider = {
+      request: vi.fn(async ({ method }: { method: string }) => {
+        if (method === 'eth_accounts' || method === 'eth_requestAccounts') return [selectedAddress];
+        if (method === 'eth_chainId') return '0xa4b1';
+        throw new Error('Unexpected wallet method ' + method);
+      }),
+      on() {},
+      removeListener() {},
+    };
+    vi.stubGlobal('ethereum', provider);
+    const previousURL = location.pathname + location.search + location.hash;
+    history.replaceState(null, '', '/events');
+    const sessionReads = vi.fn();
+    let validSession = true;
+    let sessionAvailable = true;
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url === '/v1/markets') return Response.json({ mode: 'mainnet', markets: [{ symbol: 'BTC', assetId: 3, szDecimals: 5, maxLeverage: 40 }] });
+      if (url === '/v1/trading-config') return Response.json({ mode: 'mainnet', serviceFee: null });
+      if (url === '/v1/session') {
+        sessionReads();
+        if (!sessionAvailable) return new Response(null, { status: 503 });
+        return validSession ? Response.json({ mode: 'mainnet', address: user }) : Response.json({}, { status: 401 });
+      }
+      if (url === '/v1/session/logout') {
+        validSession = false;
+        return new Response(null, { status: 204 });
+      }
+      if (url === '/v1/events/markets') return Response.json({
+        revision: 1, enabled: true, maxOpen: 3, serverTime: new Date().toISOString(),
+        quotes: {}, markets: [{ symbol: 'BTC', seconds: 300, profitBps: 8500, minAmount: '1', maxAmount: '100', enabled: true }],
+      });
+      if (url === '/v1/events/account') return Response.json({ funding: '0', event: '25', frozen: '0', open: 0, credited: true });
+      if (url.startsWith('/v1/real-events/')) return Response.json({}, { status: 404 });
+      if (url.startsWith('/v1/events/chart?')) return Response.json([]);
+      return Response.json({ items: [] });
+    }));
+
+    async function mount() {
+      await act(async () => { root.render(<App />); });
+      await act(async () => { await vi.dynamicImportSettled(); });
+    }
+
+    function walletLabel() { return host.querySelector('.wallet-button')?.textContent; }
+
+    try {
+      await mount();
+      await click('连接钱包');
+      await act(async () => { await vi.dynamicImportSettled(); });
+      await click('浏览器钱包', document.querySelector<HTMLElement>('[role=dialog]')!);
+      expect(walletLabel()).toContain('0x1111…1111');
+      expect(localStorage.getItem('sprout:wallet:mainnet')).toBe(JSON.stringify({ connectorId: 'injected', address: user }));
+
+      await act(async () => root.unmount());
+      const { walletConfig, getConnections, disconnectWallet } = await import('./wallet');
+      const active = getConnections(walletConfig).find(connection => connection.connector.id === 'injected');
+      expect(active).toBeDefined();
+      await disconnectWallet(walletConfig, { connector: active!.connector });
+      provider.request.mockClear();
+      sessionReads.mockClear();
+      sessionAvailable = false;
+      root = createRoot(host);
+      await mount();
+
+      expect(walletLabel()).toContain('0x1111…1111');
+      expect(sessionReads).toHaveBeenCalled();
+      expect(host.querySelector('button[type="submit"]')?.textContent).toContain('正在检查钱包会话');
+      sessionAvailable = true;
+      await act(async () => { window.dispatchEvent(new Event('sprout:wallet-session')); });
+      expect(host.querySelector('[aria-label="事件合约下单"]')?.textContent).toContain('25');
+      expect(host.querySelector('button[type="submit"]')?.textContent).not.toContain('签名验证钱包');
+      expect(provider.request.mock.calls.every(([request]) => ['eth_accounts', 'eth_chainId'].includes(request.method))).toBe(true);
+
+      await act(async () => root.unmount());
+      await disconnectWallet(walletConfig, { connector: active!.connector });
+      selectedAddress = '0x2222222222222222222222222222222222222222';
+      root = createRoot(host);
+      await mount();
+      expect(walletLabel()).toContain('连接钱包');
+      expect(walletLabel()).not.toContain('0x2222…2222');
+
+      selectedAddress = user;
+      await act(async () => { window.dispatchEvent(new Event('focus')); });
+      expect(walletLabel()).toContain('0x1111…1111');
+      await click('0x1111…1111');
+      const logout = document.querySelector<HTMLElement>('[role="menuitem"]:last-child');
+      expect(logout?.textContent).toContain('断开连接');
+      await act(async () => { logout?.click(); });
+      expect(localStorage.getItem('sprout:wallet:mainnet')).toBeNull();
+      await act(async () => root.unmount());
+      root = createRoot(host);
+      provider.request.mockClear();
+      await mount();
+      expect(walletLabel()).toContain('连接钱包');
+      expect(provider.request).not.toHaveBeenCalled();
+    } finally {
+      history.replaceState(null, '', previousURL);
+    }
   });
 
   it('keeps mainnet pending orders separate and reconciles them from the mainnet account stream', async () => {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -51,8 +52,8 @@ func emptyEventDB(t *testing.T) *sql.DB {
 func eventTestDB(t *testing.T) *sql.DB {
 	t.Helper()
 	db := emptyEventDB(t)
-	eventExec(t, db, `CREATE TABLE wallet_users(id bigint PRIMARY KEY, address text NOT NULL);
-		INSERT INTO wallet_users VALUES (1, 'first'), (2, 'second')`)
+	eventExec(t, db, `CREATE TABLE wallet_users(id bigint PRIMARY KEY, address text NOT NULL, mode text NOT NULL DEFAULT 'testnet');
+		INSERT INTO wallet_users(id,address) VALUES (1, 'first'), (2, 'second')`)
 	for range 2 {
 		tx, err := db.Begin()
 		if err != nil {
@@ -168,7 +169,7 @@ func TestEventMarketOrderLocksLatestOraclePrice(t *testing.T) {
 	}
 
 	intent := Intent{Symbol: "BTC", Seconds: 300, Direction: "up", Amount: "5", Revision: 1}
-	_, err := s.Order(ctx, 1, "market-order", intent)
+	_, err := s.fillTestOrder(ctx, 1, "market-order", intent)
 	requireEventError(t, err, "event_quote_unavailable")
 
 	feed := eventFeed(t, db)
@@ -176,17 +177,17 @@ func TestEventMarketOrderLocksLatestOraclePrice(t *testing.T) {
 	eventPrice(t, db, feed, "60003.25")
 	legacy := intent
 	legacy.QuoteID = old
-	first, err := s.Order(ctx, 1, "market-order", legacy)
+	first, err := s.fillTestOrder(ctx, 1, "market-order", legacy)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	eventPrice(t, db, feed, "60008")
-	replay, err := s.Order(ctx, 1, "market-order", legacy)
+	replay, err := s.fillTestOrder(ctx, 1, "market-order", legacy)
 	if err != nil || replay != first {
 		t.Fatalf("market replay %+v, %v", replay, err)
 	}
-	if _, err := s.Order(ctx, 1, "next-market-order", intent); err != nil {
+	if _, err := s.fillTestOrder(ctx, 1, "next-market-order", intent); err != nil {
 		t.Fatal(err)
 	}
 	page, err := s.Orders(ctx, 1, 0, "", "open")
@@ -246,7 +247,7 @@ func TestEventOrderConcurrencyAndReplay(t *testing.T) {
 		go func() {
 			defer workers.Done()
 			key := fmt.Sprintf("order-%03d", i)
-			receipt, err := s.Order(ctx, 1, key, intent)
+			receipt, err := s.fillTestOrder(ctx, 1, key, intent)
 			results <- result{key, receipt, err}
 		}()
 	}
@@ -259,7 +260,7 @@ func TestEventOrderConcurrencyAndReplay(t *testing.T) {
 			continue
 		}
 		accepted++
-		if replay, err := s.Order(ctx, 1, item.key, intent); err != nil || item.receipt != replay {
+		if replay, err := s.fillTestOrder(ctx, 1, item.key, intent); err != nil || item.receipt != replay {
 			t.Fatalf("order replay %+v, %v", replay, err)
 		}
 	}
@@ -267,7 +268,7 @@ func TestEventOrderConcurrencyAndReplay(t *testing.T) {
 		t.Fatalf("accepted %d orders", accepted)
 	}
 	account, err := s.Account(ctx, 1)
-	if err != nil || account != (Account{Funding: "9000", Event: "700", Frozen: "300", Open: 3, Credited: true}) {
+	if err != nil || !reflect.DeepEqual(account, Account{Funding: "9000", Event: "700", Frozen: "300", Open: 3, Credited: true}) {
 		t.Fatalf("account %+v, %v", account, err)
 	}
 	admin, err := s.Admin(ctx)
@@ -302,7 +303,7 @@ func TestEventOrderConcurrencyAndReplay(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.Order(ctx, 2, "second-order", intent)
+	_, err = s.fillTestOrder(ctx, 2, "second-order", intent)
 	requireEventError(t, err, "event_insufficient_reserve")
 	account, err = s.Account(ctx, 2)
 	if err != nil || account.Event != "100" || account.Frozen != "0" || account.Open != 0 {
@@ -351,7 +352,7 @@ func TestEventOrderLimitsAreIndependentBySymbolAndDuration(t *testing.T) {
 		{"eth-5-full", "ETH", "event_duration_order_limit", 300},
 		{"eth-60-unavailable", "ETH", "event_orders_paused", 3600},
 	} {
-		_, err := s.Order(ctx, 1, attempt.key, Intent{
+		_, err := s.fillTestOrder(ctx, 1, attempt.key, Intent{
 			Symbol: attempt.symbol, Seconds: attempt.seconds, Direction: "up", Amount: "5", Revision: next.Revision,
 		})
 		if attempt.problem != "" {
@@ -411,14 +412,14 @@ func TestCommodityEventsCanBePausedWithoutInterruptingSettlement(t *testing.T) {
 		t.Fatal(err)
 	}
 	intent := Intent{Symbol: "GOLD", Seconds: 60, Direction: "up", Amount: "5", Revision: published.Revision}
-	_, err = s.Order(ctx, 1, "commodity-order", intent)
+	_, err = s.fillTestOrder(ctx, 1, "commodity-order", intent)
 	requireEventError(t, err, "event_quote_unavailable")
 	eventExec(t, db, `INSERT INTO event_prices(feed_id,symbol,price) VALUES ($1,'GOLD',3520.7),($1,'SILVER',40.927),($1,'CL',83.623)`, feed)
 	state, err = s.Markets(ctx)
 	if err != nil || state.Quotes["SILVER"].Price != "40.927" || state.Quotes["CL"].Price != "83.623" {
 		t.Fatalf("commodity quotes %+v, %v", state.Quotes, err)
 	}
-	order, err := s.Order(ctx, 1, "commodity-order", intent)
+	order, err := s.fillTestOrder(ctx, 1, "commodity-order", intent)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -428,7 +429,7 @@ func TestCommodityEventsCanBePausedWithoutInterruptingSettlement(t *testing.T) {
 		t.Fatal(err)
 	}
 	intent.Revision = paused.Revision
-	_, err = s.Order(ctx, 1, "commodity-paused", intent)
+	_, err = s.fillTestOrder(ctx, 1, "commodity-paused", intent)
 	requireEventError(t, err, "event_orders_paused")
 
 	expiry := time.Now().Add(-2 * time.Second).UTC().Truncate(time.Microsecond)
@@ -473,7 +474,7 @@ func TestEventOrderLocksTheSelectedDirectionRate(t *testing.T) {
 	quote := eventPrice(t, db, eventFeed(t, db), "60000.25")
 	for _, direction := range []string{"up", "down"} {
 		intent := Intent{Symbol: "BTC", Seconds: 300, Direction: direction, Amount: "100", QuoteID: quote, Revision: next.Revision}
-		if _, err := s.Order(ctx, 1, "direction-"+direction, intent); err != nil {
+		if _, err := s.fillTestOrder(ctx, 1, "direction-"+direction, intent); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -513,7 +514,7 @@ func TestEventSettlementAfterRuleChangeAndOutage(t *testing.T) {
 			feed := eventFeed(t, db)
 			quote := eventPrice(t, db, feed, "60000")
 			intent := Intent{Symbol: "BTC", Seconds: 300, Direction: scenario.direction, Amount: "100", QuoteID: quote, Revision: 1}
-			order, err := s.Order(ctx, 1, "open-order", intent)
+			order, err := s.fillTestOrder(ctx, 1, "open-order", intent)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -533,7 +534,7 @@ func TestEventSettlementAfterRuleChangeAndOutage(t *testing.T) {
 			_, err = s.Publish(ctx, 1, rules.Rules, audit)
 			requireEventError(t, err, "event_rules_changed")
 			intent.Revision = 2
-			_, err = s.Order(ctx, 1, "paused-order", intent)
+			_, err = s.fillTestOrder(ctx, 1, "paused-order", intent)
 			requireEventError(t, err, "event_orders_paused")
 
 			expiry := time.Now().UTC().Add(-3 * time.Second)
@@ -599,4 +600,27 @@ func TestEventSettlementAfterRuleChangeAndOutage(t *testing.T) {
 			assertReconciled(t, db)
 		})
 	}
+}
+func (s *Service) fillTestOrder(ctx context.Context, user int64, key string, intent Intent) (Receipt, error) {
+	stake, payload, err := normalizeIntent(&intent)
+	if err != nil {
+		return Receipt{}, err
+	}
+	return s.userChange(ctx, user, key, "order", payload, func(tx *sql.Tx, revision int64) (int64, error) {
+		market, err := s.admitOrder(ctx, tx, user, stake, revision, 0, intent)
+		if err != nil {
+			return 0, err
+		}
+		var sample int64
+		var accepted time.Time
+		err = tx.QueryRowContext(ctx, `SELECT latest.id,statement_timestamp()
+			FROM (`+currentPrice+`) latest`, intent.Symbol).Scan(&sample, &accepted)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, conflict("event_quote_unavailable")
+		}
+		if err != nil {
+			return 0, err
+		}
+		return fillOrder(ctx, tx, user, stake, revision, sample, accepted, key, payload, intent, market)
+	})
 }

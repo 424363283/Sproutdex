@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Button, ConfigProvider, Form, Input, Modal, Segmented, Select, Table, notification } from 'antd';
+import { Button, ConfigProvider, Form, Input, InputNumber, Modal, Segmented, Select, Table, notification } from 'antd';
 import Decimal from 'decimal.js';
 import { ArrowDownRight, ArrowUpRight, Check, CircleAlert, Plus, Settings2, Timer, Wallet } from 'lucide-react';
 import { assetText } from './account-center-data';
@@ -16,7 +16,7 @@ import { buyTheme, sellTheme } from './ticket-theme';
 import { useEventWalletSession, verifyEventWallet, walletNeedsVerification } from './event-wallet-session';
 import {
   EventRequestError, eventAssetEnabled, eventAssetLabel, eventErrorText, eventProfitBps, eventRateRanges, eventRateText, eventRequest, fetchEventPositions,
-  legacyEventAssets, readEventHistory, type EventAccount, type EventAction, type EventHistoryItems, type EventHistoryView,
+  legacyEventAssets, readEventHistory, waitForEventOrder, type EventOrderRequest, type EventAccount, type EventAction, type EventHistoryItems, type EventHistoryView,
   type EventMarket, type EventMarkets, type EventNamespace, type EventOrder, type EventSymbol,
 } from './event-contracts-api';
 import { EventCashFunding } from './event-cash-funding';
@@ -71,6 +71,8 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
   const periodGroup = useId();
   const [direction, setDirection] = useState<'up' | 'down'>('up');
   const [stake, setStake] = useState('');
+  const [deviation, setDeviation] = useState(10);
+  const [waitingForOrder, setWaitingForOrder] = useState(false);
   const [transferAmount, setTransferAmount] = useState('');
   const transferAmountId = useId();
   const [transferDirection, setTransferDirection] = useState<'to_event' | 'to_funding'>('to_event');
@@ -79,6 +81,7 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
   const [chartOrder, setChartOrder] = useState<EventOrder>();
   const [session, setVerified] = useEventWalletSession(mode, owner);
   const verified = session === true;
+  const checkingSession = Boolean(owner && session === undefined);
   const [signing, setSigning] = useState(false);
   const [account, setAccount] = useState<EventAccount>();
   const [positions, setPositions] = useState<EventOrder[]>();
@@ -212,7 +215,11 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
     pending.current = action;
     saveAction(owner, namespace, mode, action);
     try {
-      const result = await eventRequest<{ journalId: string; orderId?: string }>(action.path, { owner, action, namespace });
+      let result = await eventRequest<EventOrderRequest>(action.path, { owner, action, namespace });
+      if (action.path === '/orders' && result.status) {
+        setWaitingForOrder(result.status === 'pending');
+        result = await waitForEventOrder(result, owner, namespace);
+      }
       saveAction(owner, namespace, mode);
       pending.current = undefined;
       setRetry(false);
@@ -223,7 +230,7 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
       }
       notify.success({
         key: requestNotice, className: 'event-toast', role: 'status',
-        title: result.orderId ? '订单 #' + result.orderId + ' 已受理' : action.path === '/demo-credit' ? '模拟充值已完成' : '划转已完成',
+        title: result.orderId ? '订单 #' + result.orderId + ' 已成交' : action.path === '/demo-credit' ? '模拟充值已完成' : '划转已完成',
       });
     } catch (error) {
       const auth = walletNeedsVerification(error);
@@ -250,6 +257,7 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
       setRevision(current => current + 1);
       lock.current = false;
       setBusy(false);
+      setWaitingForOrder(false);
     }
   }
 
@@ -290,25 +298,37 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
   const fresh = quote && now - Date.parse(quote.observedAt) <= 5000;
   const displayedPrice = priceText(quote?.price);
   const stakeValue = amounts.test(stake) ? new Decimal(stake) : undefined;
-  const validStake = market && stakeValue && stakeValue.gte(market.minAmount) && stakeValue.lte(market.maxAmount);
+  const maxStake = market && (balances?.riskMaxAmount ? Decimal.min(market.maxAmount, balances.riskMaxAmount) : new Decimal(market.maxAmount));
+  const minStake = market && maxStake && Decimal.min(market.minAmount, maxStake);
+  const validStake = minStake && stakeValue && maxStake && stakeValue.gte(minStake) && stakeValue.lte(maxStake);
+  const amountsForWallet = balances?.riskMaxAmount && minStake && maxStake
+    ? [...new Set([minStake.toFixed(), ...presets.filter(value => minStake.lt(value) && maxStake.gt(value)).slice(0, 2).map(String), maxStake.toFixed()])]
+    : presets.map(String);
   const selectedProfit = market ? eventProfitBps(market, direction) : undefined;
   const gain = stakeValue && selectedProfit
     ? stakeValue.times(selectedProfit).div(10000).toDecimalPlaces(6, Decimal.ROUND_DOWN) : undefined;
   const totalLimit = hasActiveSymbol ? markets?.maxOpenBySymbol?.[symbol] ?? markets?.maxOpen : undefined;
   const symbolPositions = openPositions?.filter(order => order.symbol === symbol);
-  const totalOpen = markets?.maxOpenBySymbol ? symbolPositions?.length : balances?.open;
+  const pendingByMarket = Object.entries(balances?.pendingByMarket ?? {});
+  const pendingForSymbol = pendingByMarket.filter(([key]) => key.startsWith(symbol + ':')).reduce((sum, [, count]) => sum + count, 0);
+  const totalOpen = markets?.maxOpenBySymbol
+    ? symbolPositions && symbolPositions.length + pendingForSymbol
+    : balances && balances.open + (balances.pending ?? 0);
   const durationOpen = market && symbolPositions?.filter(order =>
     Date.parse(order.expiresAt) - Date.parse(order.acceptedAt) === market.seconds * 1000).length;
-  const durationSlots = market?.maxOpen !== undefined && durationOpen !== undefined ? market.maxOpen - durationOpen : Infinity;
+  const durationPending = market ? balances?.pendingByMarket?.[symbol + ':' + market.seconds] ?? 0 : 0;
+  const walletSlots = balances?.riskMaxOpen !== undefined
+    ? balances.riskMaxOpen - balances.open - (balances.pending ?? 0) : Infinity;
+  const durationSlots = market?.maxOpen !== undefined && durationOpen !== undefined ? market.maxOpen - durationOpen - durationPending : Infinity;
   const slots = totalLimit !== undefined && totalOpen !== undefined
-    ? Math.max(0, Math.min(totalLimit - totalOpen, durationSlots)) : undefined;
+    ? Math.max(0, Math.min(totalLimit - totalOpen, durationSlots, walletSlots)) : undefined;
   const blocked = !verified || busy || retry;
   const acceptsOrders = Boolean(markets?.enabled && market?.enabled && (!cash || markets.cashReady));
   const stakeFitsBalance = Boolean(balances && stakeValue?.lte(balances.event));
   const orderPaused = balances?.orderPaused === true;
   const canPlace = !blocked && !orderPaused && Boolean(acceptsOrders && validStake && slots && stakeFitsBalance);
-  const maximum = balances && market ? Decimal.min(balances.event, market.maxAmount) : undefined;
-  const canUseMaximum = maximum && market && maximum.gte(market.minAmount);
+  const maximum = balances && maxStake ? Decimal.min(balances.event, maxStake) : undefined;
+  const canUseMaximum = maximum && minStake && maximum.gte(minStake);
   const needsFunding = Boolean(!retry && !orderPaused && acceptsOrders && slots !== 0 && maximum &&
     (!canUseMaximum || (validStake && !stakeFitsBalance)));
   let confirmLabel = direction === 'up' ? '确认买涨' : '确认买跌';
@@ -317,7 +337,7 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
     else if (!markets || !balances || (acceptsOrders && slots === undefined)) confirmLabel = readError ? '下单信息暂不可用' : '正在读取下单信息';
     else if (cash && !markets.cashReady) confirmLabel = '资金对账中';
     else if (!acceptsOrders) confirmLabel = '暂停接单';
-    else if (slots === 0) confirmLabel = '已达持仓上限';
+    else if (slots === 0) confirmLabel = balances?.riskMaxOpen ? '等待现有订单结算' : '已达持仓上限';
     else if (!validStake) confirmLabel = stake ? '本金须符合单笔限额' : '输入本金后下单';
   }
 
@@ -327,14 +347,18 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
   }
 
   function requestWalletAccess() {
-    if (owner) void verify();
-    else onConnect();
+    if (owner) {
+      if (!checkingSession) void verify();
+    } else onConnect();
   }
 
   function placeOrder() {
     if (!verified) { requestWalletAccess(); return; }
     if (retry) { retryAction(); return; }
-    if (markets && market && canPlace) start('/orders', { symbol, seconds: market.seconds, direction, amount: stake, revision: markets.revision });
+    if (markets && market && canPlace) start('/orders', {
+      symbol, seconds: market.seconds, direction, amount: stake, revision: markets.revision,
+      quoteId: quote?.id, maxDeviationBps: deviation,
+    });
   }
 
   function selectMobileView(next: 'quote' | 'history') {
@@ -369,8 +393,8 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
     onClick={() => { setTransferDirection('to_event'); setFundingOpen(true); }}>
     {cash ? '补充事件资金' : '补充模拟资金'}
   </Button> : <Button htmlType="submit" block type="primary" className={'action-primary submit' + (verified && direction === 'up' ? ' submit-buy' : '')}
-    icon={!verified && <Wallet size={15} />} disabled={verified && !retry && !canPlace} loading={signing || busy}>
-    {!owner ? '连接钱包' : !verified ? '签名验证钱包' : retry ? '重试同一请求' : confirmLabel}
+    icon={!verified && <Wallet size={15} />} disabled={checkingSession || verified && !retry && !canPlace} loading={signing || busy}>
+    {!owner ? '连接钱包' : checkingSession ? '正在检查钱包会话' : !verified ? '签名验证钱包' : retry ? '重试同一请求' : waitingForOrder ? '待成交' : confirmLabel}
   </Button>;
 
   const chart = <EventChart namespace={namespace} symbol={symbol} enabled={Boolean(markets)} unavailable={Boolean(markets && !hasActiveSymbol)} active={!mobile || mobileView === 'quote'}
@@ -404,21 +428,30 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
             <div><dt>{cash ? '事件可用余额' : '模拟可用余额'}</dt><dd className={needsFunding ? 'events-balance-low' : undefined}>
               {assetText(balances?.event)} <small>USDC</small>
             </dd></div>
-            <div><dt>单笔金额</dt><dd>{market ? assetText(market.minAmount) + '–' + assetText(market.maxAmount) : '—'} <small>USDC</small></dd></div>
+            <div><dt>单笔金额</dt><dd>{minStake && maxStake ? (minStake.eq(maxStake) ? assetText(maxStake.toFixed()) : assetText(minStake.toFixed()) + '–' + assetText(maxStake.toFixed())) : '—'} <small>USDC</small></dd></div>
           </dl>
           <Input className="field" aria-label="下注本金" prefix="本金" suffix="USDC"
             inputMode="decimal" autoComplete="off" placeholder="输入金额" value={stake} onChange={e => setStake(e.target.value)}
             onPressEnter={mobile ? event => { event.preventDefault(); event.currentTarget.blur(); } : undefined} />
-          <div className="events-presets" role="group" aria-label="快捷金额">
-            {presets.map(value => <Button key={value} aria-pressed={stake === String(value)}
-              disabled={!market || value < Number(market.minAmount) || value > Number(market.maxAmount)}
-              onClick={() => setStake(String(value))}>{value}</Button>)}
+          <div className="events-presets" data-limited={Boolean(balances?.riskMaxAmount)} role="group" aria-label="快捷金额">
+            {amountsForWallet.map(value => <Button key={value} aria-pressed={stake === value}
+              disabled={!minStake || !maxStake || minStake.gt(value) || maxStake.lt(value)}
+              onClick={() => setStake(value)}>{value}</Button>)}
             <Button disabled={!canUseMaximum} onClick={() => { if (maximum) setStake(maximum.toFixed()); }}>最大</Button>
           </div>
         </div>
         {(orderPaused || markets && !acceptsOrders) && <p className="events-ticket-note events-ticket-warning">
           <CircleAlert size={15} aria-hidden />
           <span>{orderPaused ? '该钱包已暂停开新单，已有订单继续结算。' : '该合约暂停接单，已有订单继续结算。'}</span>
+        </p>}
+        {!orderPaused && (balances?.riskMaxAmount || balances?.riskMaxOpen) && <p className="events-ticket-note events-ticket-warning">
+          <CircleAlert size={15} aria-hidden />
+          <span>钱包限额{balances.riskMaxAmount && ' · 单笔最多 ' + balances.riskMaxAmount + ' USDC'}
+            {balances.riskMaxOpen && ' · 同时最多 ' + balances.riskMaxOpen + ' 单'}
+            {balances.riskExpiresAt && ' · ' + new Date(balances.riskExpiresAt).toLocaleString('zh-CN') + ' 起重新计算额度'}</span>
+        </p>}
+        {(waitingForOrder || Boolean(balances?.pending)) && <p className="events-ticket-note" role="status">
+          {waitingForOrder ? '订单待成交' : balances?.pending + ' 笔订单待成交'}
         </p>}
         {!mobile && confirmOrder}
         <dl className="ticket-summary" aria-label="订单预览">
@@ -431,7 +464,7 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
           </dd></div>
         </dl>
         {mobile && confirmOrder}
-        <p className="events-ticket-note">按受理时的最新预言机价开仓，到期同价退回本金。</p>
+        <p className="events-ticket-note">提交 1 秒后按有效预言机价成交，价格偏差上限 {(deviation / 100).toFixed(2)}%。到期后至少等 1 秒确认结算，同价退回本金。</p>
       </Form>
     </ConfigProvider>
   </section>;
@@ -538,6 +571,10 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
             <dd>{markets.maxOpenBySymbol?.[parameterAsset.symbol] ?? markets.maxOpen ?? '—'} <small>笔</small></dd>
           </dl>
         </div>
+        <label className="events-order-deviation">最大价格偏差
+          <InputNumber aria-label="最大价格偏差（基点）" min={0} max={10000} precision={0}
+            value={deviation} onChange={value => setDeviation(value ?? 10)} addonAfter="基点" />
+        </label>
         <Table<EventMarket> size="small" pagination={false} rowKey="seconds" tableLayout="fixed"
           dataSource={enabledMarkets.filter(row => row.symbol === parameterAsset.symbol).sort((a, b) => a.seconds - b.seconds)}
           columns={[

@@ -10,115 +10,124 @@ import (
 )
 
 type Intent struct {
-	Symbol    string `json:"symbol"`
-	Seconds   int    `json:"seconds"`
-	Direction string `json:"direction"`
-	Amount    string `json:"amount"`
-	QuoteID   string `json:"quoteId,omitempty"`
-	Revision  int64  `json:"revision"`
+	Symbol          string `json:"symbol"`
+	Seconds         int    `json:"seconds"`
+	Direction       string `json:"direction"`
+	Amount          string `json:"amount"`
+	QuoteID         string `json:"quoteId,omitempty"`
+	Revision        int64  `json:"revision"`
+	MaxDeviationBps *int   `json:"maxDeviationBps,omitempty"`
 }
 
-func (s *Service) Order(ctx context.Context, user int64, key string, intent Intent) (Receipt, error) {
+func normalizeIntent(intent *Intent) (int64, string, error) {
 	stake, valid := units(intent.Amount)
-	if !valid || !symbolValid(intent.Symbol) ||
-		(intent.Direction != "up" && intent.Direction != "down") {
-		return Receipt{}, invalid("invalid_event_order")
+	if !valid || !symbolValid(intent.Symbol) || (intent.Direction != "up" && intent.Direction != "down") ||
+		(intent.MaxDeviationBps != nil && (*intent.MaxDeviationBps < 0 || *intent.MaxDeviationBps > 10000)) {
+		return 0, "", invalid("invalid_event_order")
 	}
 	intent.Amount = amount(stake)
-	// Preserve the original request identity for clients retrying an older order.
 	if intent.QuoteID != "" {
 		quoteID, err := strconv.ParseInt(intent.QuoteID, 10, 64)
 		if err != nil || quoteID < 1 {
-			return Receipt{}, invalid("invalid_event_order")
+			return 0, "", invalid("invalid_event_order")
 		}
 		intent.QuoteID = strconv.FormatInt(quoteID, 10)
 	}
 	raw, err := json.Marshal(intent)
-	if err != nil {
-		return Receipt{}, err
+	return stake, string(raw), err
+}
+
+func (s *Service) admitOrder(ctx context.Context, tx *sql.Tx, user, stake, revision, requestID int64, intent Intent) (Market, error) {
+	var market Market
+	if s.cash {
+		if err := requireCustody(ctx, tx, stake, 0); err != nil {
+			return market, err
+		}
 	}
-	payload := string(raw)
-	return s.userChange(ctx, user, key, "order", payload, func(tx *sql.Tx, revision int64) (int64, error) {
-		if s.cash {
-			if err := requireCustody(ctx, tx, stake, 0); err != nil {
-				return 0, err
-			}
+	if intent.Revision != revision {
+		return market, conflict("event_rules_changed")
+	}
+	risk, err := walletRisk(ctx, tx, user)
+	if err != nil {
+		return market, err
+	}
+	if risk.paused {
+		return market, conflict("event_risk_paused")
+	}
+	current, err := policy(ctx, tx)
+	if err != nil {
+		return market, err
+	}
+	for _, candidate := range current.Markets {
+		if candidate.Symbol == intent.Symbol && candidate.Seconds == intent.Seconds {
+			market = candidate
+			break
 		}
-		if intent.Revision != revision {
-			return 0, conflict("event_rules_changed")
+	}
+	if !current.Enabled || !current.symbolEnabled(intent.Symbol) || !market.Enabled {
+		return market, conflict("event_orders_paused")
+	}
+	minimum, _ := units(market.MinAmount)
+	maximum, _ := units(market.MaxAmount)
+	if risk.maxStake > 0 {
+		if stake > risk.maxStake {
+			return market, conflict("event_risk_amount_limit")
 		}
-		var paused bool
-		if err := tx.QueryRowContext(ctx, "SELECT "+activeRiskSQL, user).Scan(&paused); err != nil {
-			return 0, err
-		}
-		if paused {
-			return 0, conflict("event_risk_paused")
-		}
-		current, err := policy(ctx, tx)
-		if err != nil {
-			return 0, err
-		}
-		var market Market
-		for _, candidate := range current.Markets {
-			if candidate.Symbol == intent.Symbol && candidate.Seconds == intent.Seconds {
-				market = candidate
-				break
-			}
-		}
-		if !current.Enabled || !current.symbolEnabled(intent.Symbol) || !market.Enabled {
-			return 0, conflict("event_orders_paused")
-		}
-		minimum, _ := units(market.MinAmount)
-		maximum, _ := units(market.MaxAmount)
-		if stake < minimum || stake > maximum {
-			return 0, invalid("event_order_amount_out_of_range")
-		}
-		var totalOpen, symbolOpen, durationOpen int
-		err = tx.QueryRowContext(ctx, `SELECT count(*), count(*) FILTER (WHERE symbol=$2),
-			count(*) FILTER (WHERE symbol=$2 AND expires_at=accepted_at+$3::integer*interval '1 second')
-			FROM event_orders WHERE user_id=$1 AND outcome IS NULL`, user, market.Symbol, market.Seconds).
-			Scan(&totalOpen, &symbolOpen, &durationOpen)
-		if err != nil {
-			return 0, err
-		}
-		if current.MaxOpen > 0 && totalOpen >= current.MaxOpen {
-			return 0, conflict("event_order_limit")
-		}
-		if limit := current.MaxOpenBySymbol[market.Symbol]; limit > 0 && symbolOpen >= limit {
-			return 0, conflict("event_symbol_order_limit")
-		}
-		if market.MaxOpen > 0 && durationOpen >= market.MaxOpen {
-			return 0, conflict("event_duration_order_limit")
-		}
-		var sample int64
-		var accepted time.Time
-		err = tx.QueryRowContext(ctx, `SELECT latest.id, statement_timestamp()
-			FROM (`+currentPrice+`) latest`, intent.Symbol).Scan(&sample, &accepted)
-		if errors.Is(err, sql.ErrNoRows) {
-			return 0, conflict("event_quote_unavailable")
-		}
-		if err != nil {
-			return 0, err
-		}
-		expiry := accepted.Add(time.Duration(market.Seconds) * time.Second)
-		rate := market.rateFor(intent.Direction)
-		maxProfit := profit(stake, rate)
-		var order int64
-		err = tx.QueryRowContext(ctx, `INSERT INTO event_orders(user_id,revision,symbol,direction,stake,profit,profit_bps,
-			entry_sample,accepted_at,expires_at,next_attempt_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10) RETURNING id`,
-			user, revision, intent.Symbol, intent.Direction, stake, maxProfit, rate, sample, accepted, expiry).Scan(&order)
-		if err != nil {
-			return 0, err
-		}
-		journal, err := requestJournal(ctx, tx, user, key, "order", payload, order)
-		if err != nil {
-			return 0, err
-		}
-		if err := post(ctx, tx, journal, userAccount(user, "event"), userAccount(user, "frozen"), stake, "event_insufficient_balance"); err != nil {
-			return 0, err
-		}
-		return order, post(ctx, tx, journal, "reserve", "reserved", maxProfit, "event_insufficient_reserve")
-	})
+		minimum = min(minimum, risk.maxStake)
+	}
+	if stake < minimum || stake > maximum {
+		return market, invalid("event_order_amount_out_of_range")
+	}
+	var totalOpen, symbolOpen, durationOpen int
+	err = tx.QueryRowContext(ctx, `SELECT count(*),count(*) FILTER (WHERE symbol=$2),
+		count(*) FILTER (WHERE symbol=$2 AND duration=$3) FROM (
+			SELECT symbol,extract(epoch from expires_at-accepted_at)::int AS duration
+			FROM event_orders WHERE user_id=$1 AND outcome IS NULL
+			UNION ALL
+			SELECT intent->>'symbol',(intent->>'seconds')::int FROM event_order_requests
+			WHERE user_id=$1 AND order_id IS NULL AND error_code IS NULL AND ($4::bigint=0 OR id<$4) AND deadline_at>statement_timestamp()
+		) active`, user, market.Symbol, market.Seconds, requestID).Scan(&totalOpen, &symbolOpen, &durationOpen)
+	if err != nil {
+		return market, err
+	}
+	if risk.maxOpen > 0 && totalOpen >= risk.maxOpen {
+		return market, conflict("event_risk_order_limit")
+	}
+	if current.MaxOpen > 0 && totalOpen >= current.MaxOpen {
+		return market, conflict("event_order_limit")
+	}
+	if limit := current.MaxOpenBySymbol[market.Symbol]; limit > 0 && symbolOpen >= limit {
+		return market, conflict("event_symbol_order_limit")
+	}
+	if market.MaxOpen > 0 && durationOpen >= market.MaxOpen {
+		return market, conflict("event_duration_order_limit")
+	}
+	return market, nil
+}
+
+func fillOrder(ctx context.Context, tx *sql.Tx, user, stake, revision, sample int64, accepted time.Time,
+	key, payload string, intent Intent, market Market) (int64, error) {
+	expiry := accepted.Add(time.Duration(market.Seconds) * time.Second)
+	rate := market.rateFor(intent.Direction)
+	maxProfit := profit(stake, rate)
+	if err := requireExposure(ctx, tx, intent, expiry, maxProfit); err != nil {
+		return 0, err
+	}
+	var order int64
+	err := tx.QueryRowContext(ctx, `INSERT INTO event_orders(user_id,revision,symbol,direction,stake,profit,profit_bps,
+		entry_sample,accepted_at,expires_at,next_attempt_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10::timestamptz+interval '1 second') RETURNING id`,
+		user, revision, intent.Symbol, intent.Direction, stake, maxProfit, rate, sample, accepted, expiry).Scan(&order)
+	if err != nil {
+		return 0, err
+	}
+	journal, err := requestJournal(ctx, tx, user, key, "order", payload, order)
+	if err != nil {
+		return 0, err
+	}
+	if err := post(ctx, tx, journal, userAccount(user, "event"), userAccount(user, "frozen"), stake, "event_insufficient_balance"); err != nil {
+		return 0, err
+	}
+	return order, post(ctx, tx, journal, "reserve", "reserved", maxProfit, "event_insufficient_reserve")
 }
 
 type Order struct {
@@ -272,6 +281,7 @@ func (s *Service) settleOne(ctx context.Context) (bool, error) {
 		var expiry, now time.Time
 		err := tx.QueryRowContext(ctx, `SELECT id,user_id,stake,profit,entry_sample,symbol,direction,expires_at,clock_timestamp()
 			FROM event_orders WHERE outcome IS NULL AND next_attempt_at<=statement_timestamp()
+			AND expires_at+interval '1 second'<=statement_timestamp()
 			ORDER BY next_attempt_at,id LIMIT 1 FOR UPDATE`).Scan(&id, &user, &stake, &maxProfit, &entry, &symbol, &direction, &expiry, &now)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil

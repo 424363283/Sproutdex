@@ -42,7 +42,27 @@ function writePending(mode: LiveMode, owner: Address, items: Pending[]) {
   try { sessionStorage.setItem(storageKey(mode, owner), JSON.stringify(items)); } catch { /* The current tab still reconciles in memory. */ }
 }
 
-export function useTradeDesk(mode: Mode, selected: Market | undefined, serviceFee: ServiceFee | null | undefined) {
+type RememberedWallet = { connectorId: string; address: Address };
+const rememberedWalletKey = (mode: LiveMode) => 'sprout:wallet:' + mode;
+
+function readRememberedWallet(mode: LiveMode): RememberedWallet | undefined {
+  try {
+    const saved = JSON.parse(localStorage.getItem(rememberedWalletKey(mode)) ?? 'null') as Partial<RememberedWallet> | null;
+    if (typeof saved?.connectorId === 'string' && typeof saved.address === 'string' && /^0x[0-9a-f]{40}$/.test(saved.address)) {
+      return { connectorId: saved.connectorId, address: saved.address };
+    }
+  } catch { /* The browser can block access to storage. */ }
+}
+
+function rememberWallet(mode: LiveMode, connection?: WalletConnection, address?: Address) {
+  try {
+    const key = rememberedWalletKey(mode);
+    if (connection && address) localStorage.setItem(key, JSON.stringify({ connectorId: connection.connector.id, address }));
+    else localStorage.removeItem(key);
+  } catch { /* The connected wallet remains available in the current page. */ }
+}
+
+export function useTradeDesk(mode: Mode, selected: Market | undefined, serviceFee: ServiceFee | null | undefined, restoreEnabled: boolean) {
   const [address, setAddress] = useState<Address>();
   const activeAddress = useRef<Address | undefined>(undefined);
   const wallet = useRef<WalletConnection | undefined>(undefined);
@@ -55,6 +75,7 @@ export function useTradeDesk(mode: Mode, selected: Market | undefined, serviceFe
   const [pending, setPending] = useState<Pending[]>([]);
   const [authorized, setAuthorized] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [restoringWallet, setRestoringWallet] = useState(false);
   const [notice, setNotice] = useState<Notice>();
   const [fees, setFees] = useState<TradeFees>();
   const [feeApproval, setFeeApproval] = useState<FeeApproval>();
@@ -102,7 +123,7 @@ export function useTradeDesk(mode: Mode, selected: Market | undefined, serviceFe
     activeAddress.current = undefined;
   }, []);
 
-  function useIdentity(next?: Address) {
+  const setWalletIdentity = useCallback((next?: Address) => {
     epoch.current++;
     key.current = undefined;
     lock.current = undefined;
@@ -119,7 +140,60 @@ export function useTradeDesk(mode: Mode, selected: Market | undefined, serviceFe
     setOrderTimes([]);
     setLeverageByCoin({});
     leverageRevision.current = {};
-  }
+  }, [mode]);
+
+  useEffect(() => {
+    if (mode === 'demo' || !restoreEnabled || !readRememberedWallet(mode)) return;
+    const network = mode;
+    const controller = new AbortController();
+    let refresh: (() => void) | undefined;
+    let unwatch: (() => void) | undefined;
+    void import('./wallet').then(({ restoreWalletConnection, watchWalletConnectors }) => {
+      if (controller.signal.aborted) return;
+      refresh = () => {
+        if (wallet.current || lock.current || controller.signal.aborted) return;
+        const saved = readRememberedWallet(network);
+        if (!saved) return;
+        const token = Symbol();
+        lock.current = token;
+        setRestoringWallet(true);
+        const generation = epoch.current;
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]);
+        function finish() {
+          if (lock.current === token) {
+            lock.current = undefined;
+            setRestoringWallet(false);
+          }
+        }
+        signal.addEventListener('abort', finish, { once: true });
+        void restoreWalletConnection(saved.connectorId, saved.address, signal).then(connection => {
+          if (!connection || signal.aborted || generation !== epoch.current) return;
+          wallet.current = connection;
+          setWalletUsed(true);
+          finish();
+          setWalletIdentity(saved.address);
+        }).catch(() => {
+          // A locked or late wallet can be retried when the browser refocuses.
+        }).finally(() => {
+          signal.removeEventListener('abort', finish);
+          finish();
+        });
+      };
+      unwatch = watchWalletConnectors(refresh);
+      window.addEventListener('focus', refresh);
+      window.addEventListener('ethereum#initialized', refresh);
+      window.dispatchEvent(new Event('eip6963:requestProvider'));
+      refresh();
+    }).catch(() => {});
+    return () => {
+      controller.abort();
+      unwatch?.();
+      if (refresh) {
+        window.removeEventListener('focus', refresh);
+        window.removeEventListener('ethereum#initialized', refresh);
+      }
+    };
+  }, [mode, restoreEnabled, setWalletIdentity]);
 
   useEffect(() => {
     if (mode === 'demo' || !walletUsed) return;
@@ -134,17 +208,18 @@ export function useTradeDesk(mode: Mode, selected: Market | undefined, serviceFe
           const account = connections.find(connection => connection.connector.uid === active.connector.uid);
           if (!account) {
             wallet.current = undefined;
-            useIdentity();
+            setWalletIdentity();
             return;
           }
           const next = safeAddress(account.accounts[0]);
           const oldChain = previous.find(connection => connection.connector.uid === active.connector.uid)?.chainId;
-          if (next !== activeAddress.current || account.chainId !== oldChain) useIdentity(next);
+          if (next && next !== activeAddress.current) rememberWallet(mode, active, next);
+          if (next !== activeAddress.current || account.chainId !== oldChain) setWalletIdentity(next);
         },
       });
     }).catch(() => {});
     return () => { disposed = true; unwatch?.(); };
-  }, [mode, walletUsed]);
+  }, [mode, walletUsed, setWalletIdentity]);
 
   function register(items: Pending[]) {
     const owner = activeAddress.current;
@@ -290,7 +365,8 @@ export function useTradeDesk(mode: Mode, selected: Market | undefined, serviceFe
       }
       if (current === epoch.current) {
         wallet.current = choice;
-        useIdentity(owner);
+        rememberWallet(mode, choice, owner);
+        setWalletIdentity(owner);
         connected = true;
       }
     });
@@ -304,7 +380,8 @@ export function useTradeDesk(mode: Mode, selected: Market | undefined, serviceFe
     }
     const active = wallet.current;
     wallet.current = undefined;
-    useIdentity();
+    rememberWallet(mode);
+    setWalletIdentity();
     if (active) disconnecting.current = import('./wallet').then(({ disconnectWallet, walletConfig }) =>
       disconnectWallet(walletConfig, { connector: active.connector })).catch(() => {});
   }
@@ -463,7 +540,7 @@ export function useTradeDesk(mode: Mode, selected: Market | undefined, serviceFe
 
   return {
     account, latency, fees, serviceFee, feeScope, orderServiceFee, approveServiceFee,
-    accountFresh: mode === 'demo' || live.fresh, address, demoActive, authorized, busy, pending, notice,
+    accountFresh: mode === 'demo' || live.fresh, address, demoActive, authorized, busy: busy || restoringWallet, restoringWallet, pending, notice,
     perpetualBalances: live.balances,
     perpetualOverviews: live.overviews, spot, abstraction, accountMode, refreshWalletBalances,
     leverage: coin ? leverageByCoin[coin] : undefined,

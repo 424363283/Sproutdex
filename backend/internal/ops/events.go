@@ -51,6 +51,7 @@ func (s *Server) registerEvents(mux *http.ServeMux, name string) {
 	}
 	mux.HandleFunc("POST /v1/"+name+"/transfers", s.eventWallet(s.eventTransfer, true))
 	mux.HandleFunc("POST /v1/"+name+"/orders", s.eventWallet(s.eventOrder, true))
+	mux.HandleFunc("GET /v1/"+name+"/orders/requests/{id}", s.eventWallet(s.eventOrderRequest, false))
 	mux.HandleFunc("GET /admin-api/"+name+"/state", s.staffRequest(s.eventAdmin, false))
 	mux.HandleFunc("GET /admin-api/"+name+"/orders", s.staffRequest(s.eventAdminOrders, false))
 	mux.HandleFunc("GET /admin-api/"+name+"/orders/summary", s.staffRequest(s.eventAdminOrderSummary, false))
@@ -61,6 +62,11 @@ func (s *Server) registerEvents(mux *http.ServeMux, name string) {
 	mux.HandleFunc("POST /admin-api/"+name+"/risk/settings", s.staffRequest(s.eventSaveRiskSettings, true))
 	mux.HandleFunc("GET /admin-api/"+name+"/risk/flags", s.staffRequest(s.eventRiskFlags, false))
 	mux.HandleFunc("POST /admin-api/"+name+"/risk/flags/{id}/release", s.staffRequest(s.eventReleaseRisk, true))
+	mux.HandleFunc("POST /admin-api/"+name+"/risk/wallets", s.staffRequest(s.eventRestrictWallet, true))
+	mux.HandleFunc("GET /admin-api/"+name+"/risk/exposure/hits", s.staffRequest(s.eventExposureHits, false))
+	mux.HandleFunc("GET /admin-api/"+name+"/risk/exposure", s.staffRequest(s.eventExposureLimits, false))
+	mux.HandleFunc("POST /admin-api/"+name+"/risk/exposure", s.staffRequest(s.eventSaveExposureLimit, true))
+	mux.HandleFunc("POST /admin-api/"+name+"/risk/exposure/{id}/remove", s.staffRequest(s.eventRemoveExposureLimit, true))
 }
 
 func (s *Server) eventWallet(handler func(http.ResponseWriter, *http.Request, int64), mutation bool) http.HandlerFunc {
@@ -217,9 +223,19 @@ func (s *Server) eventTransfer(w http.ResponseWriter, r *http.Request, user int6
 func (s *Server) eventOrder(w http.ResponseWriter, r *http.Request, user int64) {
 	var request events.Intent
 	if readJSON(w, r, &request) {
-		result, err := s.eventEngine(r).Order(r.Context(), user, r.Header.Get("Idempotency-Key"), request)
+		result, err := s.eventEngine(r).SubmitOrder(r.Context(), user, r.Header.Get("Idempotency-Key"), request)
 		s.eventReply(w, result, err)
 	}
+}
+
+func (s *Server) eventOrderRequest(w http.ResponseWriter, r *http.Request, user int64) {
+	id, err := parseID(r.PathValue("id"))
+	if err != nil {
+		fail(w, http.StatusBadRequest, "invalid_filter")
+		return
+	}
+	result, err := s.eventEngine(r).OrderRequest(r.Context(), user, id)
+	s.eventReply(w, result, err)
 }
 
 func (s *Server) eventAdmin(w http.ResponseWriter, r *http.Request, _ Staff) {

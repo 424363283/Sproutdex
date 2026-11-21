@@ -157,8 +157,8 @@ it.each([['mainnet', false], ['testnet', false], ['mainnet', true]] as const)(
   await act(async () => button('重试同一请求').click());
   expect(attempts).toHaveLength(2);
   expect(attempts[1]).toEqual(attempts[0]);
-  expect(attempts[0]?.body).toEqual({ symbol: 'BTC', seconds: 300, direction: 'up', amount: '100', revision: 1 });
-  expect(document.body.querySelector('.event-toast')?.textContent).toContain('订单 #17 已受理');
+  expect(attempts[0]?.body).toEqual({ symbol: 'BTC', seconds: 300, direction: 'up', amount: '100', revision: 1, quoteId: '4', maxDeviationBps: 10 });
+  expect(document.body.querySelector('.event-toast')?.textContent).toContain('订单 #17 已成交');
   expect(host.querySelector('.events-shell > .ant-alert')).toBeNull();
   if (mobile) await act(async () => mobileTab('history').click());
   const position = historySection()?.querySelector('[aria-label="BTC/USD 持仓 #17"]');
@@ -272,4 +272,48 @@ it('discards an expired deposit instruction before opening the wallet prompt', a
   expect(getProvider).not.toHaveBeenCalled();
   expect(dialog?.textContent).toContain('充值签名时间已结束');
   expect(dialogButton('签名并转账')).toBeUndefined();
+});
+
+it('shows the first-tier cap and tracks a queued order until execution', async () => {
+  const now = new Date().toISOString();
+  const reads: string[] = [];
+  let allowFill = false;
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
+    if (url === '/v1/session') return Response.json({ mode: 'mainnet', address: owner });
+    if (url === '/v1/events/markets') return Response.json({
+      revision: 1, enabled: true, maxOpen: 4, source: 'fixture', serverTime: now,
+      quotes: { BTC: { id: '4', price: '60000', observedAt: now } },
+      markets: [{ symbol: 'BTC', seconds: 300, profitBps: 8500, minAmount: '3', maxAmount: '100', enabled: true }],
+    });
+    if (url === '/v1/events/account') return Response.json({
+      funding: '0', event: '20', frozen: '0', credited: true, open: 0, riskMaxAmount: '2', riskMaxOpen: 1,
+    });
+    if (url === '/v1/events/orders' && options?.method === 'POST') {
+      expect(JSON.parse(String(options.body))).toMatchObject({ amount: '2', quoteId: '4' });
+      return Response.json({ status: 'pending', requestId: '9' });
+    }
+    if (url === '/v1/events/orders/requests/9') {
+      reads.push(url);
+      expect(new Headers(options?.headers).get('X-Sprout-Wallet')).toBe(owner);
+      return Response.json(allowFill ? { status: 'filled', orderId: '17' } : { status: 'pending', requestId: '9' });
+    }
+    if (url.startsWith('/v1/events/chart?')) return Response.json([]);
+    return Response.json({ items: [] });
+  }));
+  await act(async () => root.render(<EventContracts mobile mode="mainnet" owner={owner}
+    getProvider={() => undefined} onConnect={() => {}} />));
+  const orderForm = host.querySelector('[aria-label="事件合约下单"]');
+  expect(orderForm?.textContent).toContain('单笔最多 2 USDC');
+  expect(orderForm?.textContent).toContain('同时最多 1 单');
+  const preset = orderForm?.querySelector<HTMLButtonElement>('.events-presets button');
+  expect(preset?.textContent).toBe('2');
+  await act(async () => preset?.click());
+  await act(async () => button('确认买涨').click());
+  expect(orderForm?.textContent).toContain('订单待成交');
+  expect(document.body.querySelector('.event-toast')?.textContent ?? '').not.toContain('已成交');
+  allowFill = true;
+  await act(async () => {
+    await vi.waitFor(() => expect(reads.length).toBeGreaterThan(0), { timeout: 1500 });
+  });
+  expect(document.body.querySelector('.event-toast')?.textContent).toContain('订单 #17 已成交');
 });

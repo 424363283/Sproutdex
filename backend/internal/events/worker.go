@@ -19,12 +19,26 @@ func (s *Service) Run(ctx context.Context, log *slog.Logger) {
 	go s.runQuotes(ctx, log)
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
+	requests := time.NewTicker(200 * time.Millisecond)
+	defer requests.Stop()
 	prune := time.NewTicker(5 * time.Minute)
 	defer prune.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-requests.C:
+			for range 32 {
+				job, cancel := context.WithTimeout(ctx, 5*time.Second)
+				found, err := s.fillNextRequest(job)
+				cancel()
+				if err != nil && ctx.Err() == nil {
+					log.Error("event order execution", "error", err)
+				}
+				if err != nil || !found {
+					break
+				}
+			}
 		case <-tick.C:
 			for range 32 {
 				job, cancel := context.WithTimeout(ctx, 5*time.Second)

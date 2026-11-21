@@ -1,4 +1,4 @@
-import { createConfig, getConnectors, http, injected, watchConnectors, type Connector } from '@wagmi/core';
+import { createConfig, disconnect, getConnections, getConnectors, http, injected, reconnect, watchConnectors, type Connector } from '@wagmi/core';
 import { arbitrum, arbitrumSepolia, mainnet } from 'viem/chains';
 import { isAddress, type EIP1193Provider } from 'viem';
 import type { Address } from './types';
@@ -84,6 +84,12 @@ function legacyProvider(id: WalletId, browser: WalletWindow) {
 
 const legacyId = (id: string) => 'legacy:' + id;
 
+function browserConnector(target: NonNullable<Parameters<typeof injected>[0]>['target']) {
+  const create = injected({ shimDisconnect: false, target });
+  // Several aliases can refer to the same provider. Attach listeners when selected.
+  return (config: Parameters<typeof create>[0]) => ({ ...create(config), setup: undefined });
+}
+
 export const walletConfig = createConfig({
   chains: [arbitrum, mainnet, arbitrumSepolia],
   transports: {
@@ -92,21 +98,34 @@ export const walletConfig = createConfig({
     [mainnet.id]: http(),
   },
   connectors: [
-    injected({ shimDisconnect: false }),
-    ...knownWallets.map(({ id, name }) => {
-      const create = injected({
-        shimDisconnect: false,
-        target: { id: legacyId(id), name, provider: browser => browser && legacyProvider(id, browser as WalletWindow) },
-      });
-      // Legacy aliases can share the same provider as an EIP-6963 connector.
-      return (config: Parameters<typeof create>[0]) => ({ ...create(config), setup: undefined });
-    }),
+    browserConnector({ id: 'injected', name: 'Injected', provider: browser => browser?.ethereum }),
+    ...knownWallets.map(({ id, name }) => browserConnector({
+      id: legacyId(id), name, provider: browser => browser && legacyProvider(id, browser as WalletWindow),
+    })),
   ],
   storage: null,
 });
 
 export const walletConnectors = () => getConnectors(walletConfig);
 export const watchWalletConnectors = (onChange: () => void) => watchConnectors(walletConfig, { onChange });
+
+export async function restoreWalletConnection(connectorId: string, owner: Address, signal: AbortSignal): Promise<WalletConnection | undefined> {
+  const connector = walletConnectors().find(candidate => candidate.id === connectorId);
+  if (!connector) return;
+  const provider = await connector.getProvider();
+  if (!isProvider(provider) || signal.aborted) return;
+
+  const accounts = await connector.getAccounts();
+  if (safeAddress(accounts[0]) !== owner || signal.aborted) return;
+  const existing = getConnections(walletConfig).find(connection => connection.connector.uid === connector.uid);
+  const connection = existing ?? (await reconnect(walletConfig, { connectors: [connector] }))[0];
+  if (!connection) return;
+  if (safeAddress(connection.accounts[0]) !== owner) {
+    if (!existing) await disconnect(walletConfig, { connector });
+    return;
+  }
+  if (!signal.aborted && await connector.getProvider() === provider) return { connector, provider };
+}
 
 export async function detectWallets(connectors: readonly Connector[]): Promise<WalletOption[]> {
   const detections = await Promise.all(connectors.map(async connector => {

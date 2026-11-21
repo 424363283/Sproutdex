@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -33,9 +34,13 @@ func TestEventRoutesScopeAndRulesAudit(t *testing.T) {
 	_, firstAddress := walletForTest(7)
 	_, secondAddress := walletForTest(8)
 
-	call := func(session testRequest, wallet, origin, method, path, key string, want int) *httptest.ResponseRecorder {
+	call := func(session testRequest, wallet, origin, method, path, key string, want int, payload ...string) *httptest.ResponseRecorder {
 		t.Helper()
-		r := httptest.NewRequest(method, tradeURL+path, strings.NewReader("{}"))
+		body := "{}"
+		if len(payload) > 0 {
+			body = payload[0]
+		}
+		r := httptest.NewRequest(method, tradeURL+path, strings.NewReader(body))
 		r.Header.Set("Origin", origin)
 		r.Header.Set("X-Sprout-Wallet", wallet)
 		r.Header.Set("Content-Type", "application/json")
@@ -73,7 +78,7 @@ func TestEventRoutesScopeAndRulesAudit(t *testing.T) {
 	owner := parseData[events.Account](t, call(mainnet, firstAddress, tradeURL, http.MethodGet, account, "", http.StatusOK))
 	testnetOwner := parseData[events.Account](t, call(first, firstAddress, tradeURL, http.MethodGet, account, "", http.StatusOK))
 	other := parseData[events.Account](t, call(second, secondAddress, tradeURL, http.MethodGet, account, "", http.StatusOK))
-	if owner != testnetOwner || owner.Funding != "9900" || owner.Event != "100" || !owner.Credited || other.Funding != "0" || other.Credited {
+	if !reflect.DeepEqual(owner, testnetOwner) || owner.Funding != "9900" || owner.Event != "100" || !owner.Credited || other.Funding != "0" || other.Credited {
 		t.Fatalf("account scope owner=%+v, other=%+v", owner, other)
 	}
 
@@ -88,6 +93,18 @@ func TestEventRoutesScopeAndRulesAudit(t *testing.T) {
 		) AS e(address,outcome,payout) JOIN wallet_users u ON u.address=e.address AND u.mode='testnet'`, firstAddress, secondAddress); err != nil {
 		t.Fatal(err)
 	}
+	const ordersPath = "/v1/events/orders"
+	order := parseData[events.OrderRequest](t, call(first, firstAddress, tradeURL, http.MethodPost, ordersPath, "queued-wallet-order",
+		http.StatusOK, `{"symbol":"BTC","seconds":300,"direction":"up","amount":"5","revision":1}`))
+	if order.Status != "pending" || order.RequestID == "" || order.OrderID != "" {
+		t.Fatalf("order should await execution: %+v", order)
+	}
+	statusPath := ordersPath + "/requests/" + order.RequestID
+	status := parseData[events.OrderRequest](t, call(mainnet, firstAddress, tradeURL, http.MethodGet, statusPath, "", http.StatusOK))
+	if status != order {
+		t.Fatalf("order status differs from its submission: %+v", status)
+	}
+	call(second, secondAddress, tradeURL, http.MethodGet, statusPath, "", http.StatusNotFound)
 	summary := account + "/summary"
 	request(t, h, http.MethodGet, tradeURL+summary, nil, testRequest{}, http.StatusUnauthorized)
 	call(second, firstAddress, tradeURL, http.MethodGet, summary, "", http.StatusConflict)
@@ -148,6 +165,23 @@ func TestEventRiskRoutesScopeAndAudit(t *testing.T) {
 
 	request(t, h, http.MethodGet, base+"/settings", nil, testRequest{}, http.StatusUnauthorized)
 	initial := parseData[events.RiskPolicy](t, request(t, h, http.MethodGet, base+"/settings", nil, support, http.StatusOK))
+	if initial.WindowSeconds != 900 || initial.RestrictedAmount != "2" || initial.RestrictedOpen != 1 ||
+		initial.RestrictionSeconds != 1800 || initial.RepeatAction != "pause" || initial.StakeLimit != "0" {
+		t.Fatalf("risk settings must include complete defaults: %+v", initial)
+	}
+	request(t, h, http.MethodGet, base+"/exposure", nil, testRequest{}, http.StatusUnauthorized)
+	limits := parseData[[]events.ExposureLimit](t, request(t, h, http.MethodGet, base+"/exposure", nil, support, http.StatusOK))
+	if limits == nil || len(limits) != 0 {
+		t.Fatalf("expected an empty exposure list: %+v", limits)
+	}
+	exposure := events.ExposureLimit{Symbol: "BTC", Seconds: 300, Direction: "up", BucketSeconds: 300, MaxProfit: "25"}
+	request(t, h, http.MethodPost, base+"/exposure", exposure, support, http.StatusForbidden)
+	request(t, h, http.MethodPost, base+"/exposure", exposure, operator, http.StatusNoContent)
+	limits = parseData[[]events.ExposureLimit](t, request(t, h, http.MethodGet, base+"/exposure", nil, support, http.StatusOK))
+	if len(limits) != 1 || limits[0].ID == 0 || limits[0].MaxProfit != exposure.MaxProfit || limits[0].BucketSeconds != 300 {
+		t.Fatalf("expected the saved exposure rule: %+v", limits)
+	}
+	request(t, h, http.MethodGet, base+"/exposure/hits", nil, support, http.StatusOK)
 	body := map[string]any{"baseRevision": initial.Revision, "enabled": true, "winLimit": 2, "profitLimit": "0.000000"}
 	request(t, h, http.MethodPost, base+"/settings", body, support, http.StatusForbidden)
 	request(t, h, http.MethodPost, base+"/settings", body, testRequest{cookie: operator.cookie}, http.StatusForbidden)
