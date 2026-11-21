@@ -57,6 +57,8 @@
     --ui-padding: 8px;
     --panel-radius: 7px;
     --phone-control: #17212c;
+    --phone-order-control-height: 34px;
+    --phone-order-action-height: 38px;
     min-width: 0; font-size: var(--type-control);
   }
   .phone-screen > [hidden] { display: none; }
@@ -109,19 +111,21 @@
     padding: 10px var(--phone-gutter) 4px; align-items: start;
   }
   .phone-desk > section { min-width: 0; }
-  .phone-perp-ticket .ticket { gap: 6px; padding: 0; overflow: visible; }
+  .phone-perp-ticket .ticket { gap: 5px; padding: 0; overflow: visible; }
   .phone-perp-ticket .ticket-balances dd { white-space: nowrap; }
-  .phone-perp-ticket .ticket :is(.ant-select.phone-order-type, .leverage-trigger, .field, .quantity-field, .action-primary) {
-    min-width: 0; min-height: 44px;
+  .phone-perp-ticket .ticket :is(.ant-select.phone-order-type, .leverage-trigger, .field.ant-input-affix-wrapper, .quantity-field) {
+    min-width: 0; min-height: var(--phone-order-control-height);
   }
-  .phone-perp-ticket .leverage-trigger { align-self: stretch; justify-content: space-between; }
+  .phone-perp-ticket .leverage-trigger { align-self: stretch; justify-content: space-between; border-radius: var(--panel-radius); }
   .phone-perp-ticket :is(.phone-order-type, .quantity-unit) { font-size: var(--type-control); }
   .phone-perp-ticket .quantity-field { gap: 3px; padding-inline: 6px 2px; }
   .phone-perp-ticket .ticket :is(.quantity-input.ant-input, .ticket-percent input.ant-input) { font-size: 1rem; }
   .phone-perp-ticket .quantity-field > label { font-size: var(--type-caption); }
-  .phone-perp-ticket .quantity-unit { min-width: 42px; }
-  .phone-perp-ticket .ticket-percent { min-height: 36px; }
-  .phone-perp-ticket .ticket-sizing { grid-template-columns: minmax(0, 1fr) 55px; gap: 6px; }
+  .phone-perp-ticket .quantity-unit { width: clamp(52px, 36%, 70px); }
+  .phone-perp-ticket .ticket-sizing .ticket-percent.ant-input-affix-wrapper {
+    min-height: 30px; padding-inline: 6px;
+  }
+  .phone-perp-ticket .ticket-sizing { grid-template-columns: minmax(0, 1fr) 64px; gap: 6px; }
   .phone-perp-ticket .ticket-options { gap: 1px 6px; }
   .phone-perp-ticket .ticket-options .ant-checkbox-wrapper { font-size: var(--type-caption); min-height: 32px; align-items: center; }
   .phone-perp-ticket .ticket .notice { padding: 7px; }
@@ -132,16 +136,16 @@
   .phone-screen .ticket .action-primary.ant-btn.submit {
     --action-top: var(--accent);
     --action-bottom: var(--accent);
-    border-radius: 7px; box-shadow: none;
+    min-height: var(--phone-order-action-height); border-radius: 7px; box-shadow: none;
   }
   .phone-screen .ticket[data-side=sell] .action-primary.ant-btn.submit {
     --action-top: #ef8697;
     --action-bottom: #ef8697;
   }
   .phone-perp-ticket .trade-switch .ant-segmented-item-label,
-  .phone-event-order .trade-switch .ant-segmented-item-label { min-height: 44px; padding-inline: 4px; font-size: var(--type-control); }
+  .phone-events .phone-event-order .trade-switch .ant-segmented-item-label { min-height: var(--phone-order-control-height); padding-inline: 4px; font-size: var(--type-control); }
   .phone-order-preview > summary, .phone-event-funds > summary {
-    display: list-item; min-height: 44px; align-content: center;
+    display: list-item; min-height: var(--phone-order-control-height); align-content: center;
     color: var(--soft); cursor: pointer; font-size: var(--type-control);
   }
 
@@ -159,7 +163,7 @@
     border-block: 1px solid var(--line);
   }
   .phone-desk-links button {
-    display: flex; align-items: center; gap: 4px; min-height: 44px; padding: 4px 6px;
+    display: flex; align-items: center; gap: 4px; min-height: var(--phone-order-action-height); padding: 4px 6px;
     border: 0; background: transparent; color: var(--text);
   }
   .phone-desk-links button + button { border-inline-start: 1px solid var(--line); }
@@ -186,25 +190,25 @@
   .phone-events .phone-market-header .market-metric dd { font-size: clamp(1.1rem, 5.65vw, 1.4rem); }
   .phone-events .phone-market-header .market-metric small { white-space: nowrap; }
   .phone-events .events-price-panel {
-    height: clamp(128px, calc(100dvh - 610px), 290px);
+    height: 320px;
     border: 0; border-radius: 0; background: var(--phone-surface); box-shadow: none;
   }
   .phone-events .events-price-panel > .panel-head { display: none; }
   .phone-events .events-chart-marker { padding-inline: var(--phone-gutter); }
   .phone-event-order { padding: 0 var(--phone-gutter); border-block-start: 1px solid var(--line); }
-  .phone-event-tools { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+  .phone-event-tools { display: flex; align-items: center; justify-content: space-between; min-height: var(--phone-order-control-height); }
   .phone-event-tools > span { font-size: var(--type-title); font-weight: 650; }
-  .phone-events .phone-event-tools .ant-btn { min-height: 44px; padding-inline: 0; }
+  .phone-events .phone-event-tools .ant-btn { min-height: var(--phone-order-control-height); padding-inline: 0; }
   .phone-events .phone-event-order .ticket { gap: 5px; padding: 0; }
   .phone-events .phone-event-order .side-toggle { padding: 0; border: none; background: var(--phone-control); }
   .phone-events .phone-event-order .events-ticket-section { gap: 4px; }
   .phone-events .phone-event-order .events-periods { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
   .phone-event-order .events-period {
-    display: grid; place-items: center; min-height: 44px; color: var(--soft);
+    display: grid; place-items: center; min-height: var(--phone-order-control-height); color: var(--soft);
   }
   .phone-event-order .events-period > span { width: 100%; min-height: 30px; font-size: var(--type-control); }
   .phone-event-order .ticket-balances { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; }
-  .phone-events .phone-event-order .field.ant-input-affix-wrapper { min-height: 44px; }
+  .phone-events .phone-event-order .ticket .field.ant-input-affix-wrapper { min-height: var(--phone-order-control-height); }
   .phone-event-order .events-presets .ant-btn { min-height: 32px; }
   .phone-events .phone-event-order .ticket-summary {
     grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;
@@ -212,7 +216,9 @@
   }
   .phone-events .phone-event-order .ticket-summary > div { grid-column: auto; grid-template-columns: 1fr; gap: 1px; padding: 0; background: none; }
   .phone-events .phone-event-order .ticket-summary dd { font-size: var(--type-title); }
-  .phone-events .phone-event-order :is(.action-primary.submit, .events-funding-entry) { min-height: 44px; border-radius: 7px; }
+  .phone-events .phone-event-order .ticket :is(.action-primary.submit.ant-btn, .events-funding-entry) {
+    min-height: var(--phone-order-action-height); border-radius: 7px;
+  }
   .phone-events .phone-event-order .ticket > .events-ticket-note:last-child { font-size: var(--type-caption); }
   .phone-event-funds { margin: 3px var(--phone-gutter) 8px; border-block-start: 1px solid var(--line); }
 
