@@ -145,7 +145,7 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
   }, []);
 
   useEffect(() => {
-    if (mode !== 'testnet' || loading) return;
+    if (!live || loading) return;
     const controller = new AbortController();
     void eventRequest<EventMarkets>('/markets', { signal: controller.signal }).then(state => {
       if (!controller.signal.aborted && Array.isArray(state.markets)) setEventsAvailable(true);
@@ -153,7 +153,7 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
       if (!controller.signal.aborted) setEventsAvailable(false);
     });
     return () => controller.abort();
-  }, [mode, loading]);
+  }, [live, loading]);
 
   const select = useCallback((symbol: SymbolName) => {
     if (symbol === current) return;
@@ -216,7 +216,7 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
           <a href="#trade" aria-label="永续交易" aria-current={tradePage ? 'location' : undefined}>
             <CandlestickChart size={16} /><span>永续交易</span>
           </a>
-          {mode === 'testnet' && (eventsAvailable || eventPage) && <a href="#events" aria-label="事件合约" aria-current={eventPage ? 'location' : undefined}>
+          {live && (eventsAvailable || eventPage) && <a href="#events" aria-label="事件合约" aria-current={eventPage ? 'location' : undefined}>
             <Timer size={16} /><span>事件合约</span>
           </a>}
           <a href="#account" aria-label="个人中心" aria-current={accountPage ? 'location' : undefined}>
@@ -259,9 +259,9 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
     {eventPage ? <Suspense fallback={<main className="sprout-page-loading" role="status">
       <SproutIndicator size={82} /><span>正在加载事件合约</span>
     </main>}>
-      {mode === 'testnet' && !loading
-        ? <EventContracts key={desk.address ?? 'guest'} owner={desk.address} getProvider={desk.getFundingProvider} onConnect={openWallet} />
-        : <main className="sprout-page-loading"><span>{loading ? '正在连接测试网' : '事件合约在测试网开放'}</span></main>}
+      {live && !loading
+        ? <EventContracts key={desk.address ?? 'guest'} mode={mode} owner={desk.address} getProvider={desk.getFundingProvider} onConnect={openWallet} />
+        : <main className="sprout-page-loading"><span>{loading ? '正在连接交易服务' : '事件合约暂不可用'}</span></main>}
     </Suspense> : accountPage ? <Suspense fallback={<main className="sprout-page-loading" role="status">
       <SproutIndicator size={82} /><span>正在加载个人中心</span>
     </main>}>

@@ -8,6 +8,8 @@ services:
     envVars:
       - key: SPROUT_RENDER_ROLE
         value: trade
+      - key: DEX_MODE
+        value: mainnet
       - key: SPROUT_EVENTS_SIMULATION
         value: "true"
       - key: SPROUT_OPS_INTERNAL_TOKEN

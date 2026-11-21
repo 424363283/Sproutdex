@@ -34,15 +34,16 @@ func (s *Server) eventWallet(handler func(http.ResponseWriter, *http.Request, in
 		if !ok {
 			return
 		}
-		if user.Mode != "testnet" {
-			fail(w, http.StatusForbidden, "event_testnet_session_required")
-			return
-		}
 		if !strings.EqualFold(r.Header.Get("X-Sprout-Wallet"), user.Address) {
 			fail(w, http.StatusConflict, "event_wallet_changed")
 			return
 		}
-		handler(w, r, user.ID)
+		ownerID, err := s.events.WalletID(r.Context(), user.Address, user.ID)
+		if err != nil {
+			s.serverError(w, "load event wallet", err)
+			return
+		}
+		handler(w, r, ownerID)
 	}, mutation)
 }
 
@@ -189,7 +190,7 @@ func (s *Server) eventPublish(w http.ResponseWriter, r *http.Request, staff Staf
 		return
 	}
 	result, err := s.events.Publish(r.Context(), request.BaseRevision, request.Rules, func(ctx context.Context, tx *sql.Tx, revision int64) error {
-		return audit(ctx, tx, staff.Subject, "publish_event_rules", "events/"+strconv.FormatInt(revision, 10), "testnet")
+		return audit(ctx, tx, staff.Subject, "publish_event_rules", "events/"+strconv.FormatInt(revision, 10), "")
 	})
 	s.eventReply(w, result, err)
 }

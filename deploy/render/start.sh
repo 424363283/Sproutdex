@@ -37,7 +37,7 @@ case "$SPROUT_RENDER_ROLE" in
     export SPROUT_PUSH_ORIGINS="$RENDER_EXTERNAL_URL"
     export SPROUT_PUSH_DATABASE_URL="${SPROUT_PUSH_DATABASE_URL:-$SPROUT_OPS_DATABASE_URL}"
     export SPROUT_PUSH_DATABASE_SCHEMA="${SPROUT_OPS_DATABASE_SCHEMA:-public}"
-    export DEX_MODE=testnet DEX_ADDR=127.0.0.1:8080
+    export DEX_MODE="${DEX_MODE:-testnet}" DEX_ADDR=127.0.0.1:8080
     start ops
     start push
     start gateway

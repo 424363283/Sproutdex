@@ -26,19 +26,19 @@ func TestEventRoutesScopeAndRulesAudit(t *testing.T) {
 	}
 	server.oidc = &oidcClient{roles: map[string]string{}}
 	h := server.Handler()
+	mainnet := verifyTestWallet(t, h, 7, "mainnet")
 	first := verifyTestWallet(t, h, 7, "testnet")
 	second := verifyTestWallet(t, h, 8, "testnet")
-	mainnet := verifyTestWallet(t, h, 7, "mainnet")
 	_, firstAddress := walletForTest(7)
 	_, secondAddress := walletForTest(8)
 
-	call := func(session testRequest, wallet, origin, method, path string, want int) *httptest.ResponseRecorder {
+	call := func(session testRequest, wallet, origin, method, path, key string, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(method, tradeURL+path, strings.NewReader("{}"))
 		r.Header.Set("Origin", origin)
 		r.Header.Set("X-Sprout-Wallet", wallet)
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("Idempotency-Key", "wallet-credit")
+		r.Header.Set("Idempotency-Key", key)
 		r.AddCookie(session.cookie)
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
@@ -48,16 +48,41 @@ func TestEventRoutesScopeAndRulesAudit(t *testing.T) {
 		return w
 	}
 	const credit = "/v1/events/demo-credit"
-	call(first, firstAddress, adminURL, http.MethodPost, credit, http.StatusForbidden)
-	call(mainnet, firstAddress, tradeURL, http.MethodPost, credit, http.StatusForbidden)
-	call(first, secondAddress, tradeURL, http.MethodPost, credit, http.StatusConflict)
-	call(first, firstAddress, tradeURL, http.MethodPost, credit, http.StatusOK)
 	const account = "/v1/events/account"
-	call(second, firstAddress, tradeURL, http.MethodGet, account, http.StatusConflict)
-	owner := parseData[events.Account](t, call(first, firstAddress, tradeURL, http.MethodGet, account, http.StatusOK))
-	other := parseData[events.Account](t, call(second, secondAddress, tradeURL, http.MethodGet, account, http.StatusOK))
-	if owner.Funding != "10000" || other.Funding != "0" || !owner.Credited || other.Credited {
+	const creditKey = "wallet-credit"
+	var legacyUser int64
+	if err := db.QueryRow("SELECT id FROM wallet_users WHERE address=$1 AND mode='testnet'", firstAddress).Scan(&legacyUser); err != nil {
+		t.Fatal(err)
+	}
+	legacyCredit, err := server.events.Credit(ctx, legacyUser, creditKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := server.events.Transfer(ctx, legacyUser, "wallet-transfer", "to_event", "100"); err != nil {
+		t.Fatal(err)
+	}
+	call(first, firstAddress, adminURL, http.MethodPost, credit, creditKey, http.StatusForbidden)
+	call(mainnet, secondAddress, tradeURL, http.MethodPost, credit, creditKey, http.StatusConflict)
+	call(second, firstAddress, tradeURL, http.MethodGet, account, "", http.StatusConflict)
+	mainnetCredit := parseData[events.Receipt](t, call(mainnet, firstAddress, tradeURL, http.MethodPost, credit, creditKey, http.StatusOK))
+	if mainnetCredit != legacyCredit {
+		t.Fatalf("mainnet retry should resolve the legacy credit: %+v", mainnetCredit)
+	}
+	call(mainnet, firstAddress, tradeURL, http.MethodPost, credit, "new-credit-key", http.StatusConflict)
+	owner := parseData[events.Account](t, call(mainnet, firstAddress, tradeURL, http.MethodGet, account, "", http.StatusOK))
+	testnetOwner := parseData[events.Account](t, call(first, firstAddress, tradeURL, http.MethodGet, account, "", http.StatusOK))
+	other := parseData[events.Account](t, call(second, secondAddress, tradeURL, http.MethodGet, account, "", http.StatusOK))
+	if owner != testnetOwner || owner.Funding != "9900" || owner.Event != "100" || !owner.Credited || other.Funding != "0" || other.Credited {
 		t.Fatalf("account scope owner=%+v, other=%+v", owner, other)
+	}
+
+	newMainnet := verifyTestWallet(t, h, 9, "mainnet")
+	_, newAddress := walletForTest(9)
+	call(newMainnet, newAddress, tradeURL, http.MethodPost, credit, creditKey, http.StatusOK)
+	laterTestnet := verifyTestWallet(t, h, 9, "testnet")
+	newWallet := parseData[events.Account](t, call(laterTestnet, newAddress, tradeURL, http.MethodGet, account, "", http.StatusOK))
+	if !newWallet.Credited || newWallet.Funding != "10000" {
+		t.Fatalf("network registration changed the simulation wallet: %+v", newWallet)
 	}
 
 	support := testStaff(t, server, "events-support", "support")

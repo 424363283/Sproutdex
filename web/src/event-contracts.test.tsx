@@ -64,7 +64,7 @@ function button(text: string) {
   return result;
 }
 
-it('shows the payout including principal and retries a lost acknowledgement with the same order key', async () => {
+it.each(['mainnet', 'testnet'] as const)('shows the payout and retries a lost acknowledgement on %s', async mode => {
   const now = new Date().toISOString();
   const markets: EventMarkets = {
     revision: 1, enabled: true, maxOpen: 3, source: 'fixture', serverTime: now,
@@ -79,7 +79,7 @@ it('shows the payout including principal and retries a lost acknowledgement with
   };
   let applied = false;
   vi.stubGlobal('fetch', vi.fn(async (input: string, options?: RequestInit) => {
-    if (input === '/v1/session') return Response.json({ mode: 'testnet', address: owner });
+    if (input === '/v1/session') return Response.json({ mode, address: owner });
     if (input === '/v1/events/markets') return Response.json(markets);
     if (input.startsWith('/v1/events/chart?')) return Response.json([]);
     if (input === '/v1/events/account') return Response.json({
@@ -105,7 +105,7 @@ it('shows the payout including principal and retries a lost acknowledgement with
     return Response.json({ items: [] });
   }));
 
-  await act(async () => root.render(<EventContracts owner={owner} getProvider={() => undefined} onConnect={() => {}} />));
+  await act(async () => root.render(<EventContracts mode={mode} owner={owner} getProvider={() => undefined} onConnect={() => {}} />));
   const field = host.querySelector<HTMLInputElement>('section[aria-label="事件合约下单"] input[placeholder="输入金额"]');
   expect(field).toBeTruthy();
   const chart = host.querySelector('[aria-label="BTC 事件行情"]');

@@ -17,6 +17,11 @@ CREATE TABLE IF NOT EXISTS event_control (
 );
 INSERT INTO event_control VALUES (1, 1) ON CONFLICT DO NOTHING;
 
+CREATE TABLE IF NOT EXISTS event_wallets (
+    address text PRIMARY KEY,
+    user_id bigint NOT NULL UNIQUE REFERENCES wallet_users(id)
+);
+
 CREATE TABLE IF NOT EXISTS event_accounts (
     account text PRIMARY KEY,
     balance bigint NOT NULL DEFAULT 0,

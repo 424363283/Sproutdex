@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button, ConfigProvider, Drawer, Form, Input, Segmented, Tag, notification } from 'antd';
 import Decimal from 'decimal.js';
 import { Settings2, Wallet } from 'lucide-react';
-import type { Address } from './types';
+import type { Address, LiveMode } from './types';
 import type { FundingProvider } from './funding';
 import { pollWhenVisible, priceText } from './market';
 import { EventChart } from './event-chart';
@@ -25,7 +25,7 @@ const requestNotice = 'events-request';
 const readNotice = 'events-read';
 const walletNotice = 'events-wallet';
 
-type Props = { owner?: Address; getProvider: FundingProvider; onConnect: () => void };
+type Props = { mode: LiveMode; owner?: Address; getProvider: FundingProvider; onConnect: () => void };
 
 function pendingKey(owner: Address) { return 'sprout:event-request:' + owner; }
 
@@ -47,11 +47,10 @@ function saveAction(owner: Address, action?: EventAction) {
 }
 
 function walletNeedsVerification(error: unknown) {
-  return error instanceof EventRequestError && (error.status === 401 ||
-    error.code === 'event_wallet_changed' || error.code === 'event_testnet_session_required');
+  return error instanceof EventRequestError && (error.status === 401 || error.code === 'event_wallet_changed');
 }
 
-export default function EventContracts({ owner, getProvider, onConnect }: Props) {
+export default function EventContracts({ mode, owner, getProvider, onConnect }: Props) {
   const [notify, notificationHolder] = notification.useNotification({ placement: 'topRight', top: 66, duration: 5, maxCount: 3 });
   const [markets, setMarkets] = useState<EventMarkets>();
   const [marketError, setMarketError] = useState<string>();
@@ -110,7 +109,7 @@ export default function EventContracts({ owner, getProvider, onConnect }: Props)
       const active = new AbortController();
       controller = active;
       void walletSessionRequest('/v1/session', active.signal).then(async response => {
-        const valid = response.ok && matchesWalletSession(await response.json(), 'testnet', address);
+        const valid = response.ok && matchesWalletSession(await response.json(), mode, address);
         if (!active.signal.aborted) setVerified(valid);
       }).catch(() => { if (!active.signal.aborted) setVerified(false); });
     }
@@ -120,7 +119,7 @@ export default function EventContracts({ owner, getProvider, onConnect }: Props)
       controller?.abort();
       window.removeEventListener(walletSessionChange, check);
     };
-  }, [owner]);
+  }, [mode, owner]);
 
   useEffect(() => {
     if (!verified || !owner) return;
@@ -181,7 +180,7 @@ export default function EventContracts({ owner, getProvider, onConnect }: Props)
     setSigning(true);
     notify.destroy(walletNotice);
     try {
-      await verifyWalletSession('testnet', address, 421614, async expected => {
+      await verifyWalletSession(mode, address, mode === 'mainnet' ? 42161 : 421614, async expected => {
         const provider = getProvider(address);
         if (!provider || (expected && expected !== provider)) throw new Error('钱包连接已变化，请重新验证。');
         const found = await provider.request({ method: 'eth_accounts' });
@@ -349,7 +348,7 @@ export default function EventContracts({ owner, getProvider, onConnect }: Props)
                   { value: 'down', label: '买跌' + (market ? ' / ' + eventProfitBps(market, 'down') / 100 + '%' : '') },
                 ]} value={direction} onChange={setDirection} />
               <dl className="ticket-balances">
-                <div><dt>事件可用余额</dt><dd>{balances?.event ?? '—'} <small>USDC</small></dd></div>
+                <div><dt>模拟可用余额</dt><dd>{balances?.event ?? '—'} <small>USDC</small></dd></div>
                 <div><dt>单笔金额</dt><dd>{market ? market.minAmount + '–' + market.maxAmount : '—'} <small>USDC</small></dd></div>
               </dl>
               {markets && (!markets.enabled || !market?.enabled) && <p className="events-ticket-note">该合约暂停接单，已有订单继续结算。</p>}

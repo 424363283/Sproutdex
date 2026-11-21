@@ -90,7 +90,6 @@ const errorMessages: Record<string, string> = {
   event_insufficient_reserve: '平台的模拟赔付储备不足，暂不接受此笔订单。',
   event_already_credited: '该钱包已经领取过模拟资金。',
   event_wallet_changed: '钱包会话已变化，请重新验证当前钱包。',
-  event_testnet_session_required: '请验证当前测试网钱包。',
   wallet_session_required: '请重新验证钱包。',
   event_request_conflict: '此请求已对应其他操作，请刷新账户后重试。',
   invalid_event_transfer: '请输入有效金额，最多 6 位小数。',

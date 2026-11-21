@@ -51,6 +51,21 @@ func Migrate(ctx context.Context, tx *sql.Tx) error {
 	return err
 }
 
+func (s *Service) WalletID(ctx context.Context, address string, sessionUserID int64) (int64, error) {
+	var ownerID int64
+	err := s.db.QueryRowContext(ctx, "SELECT user_id FROM event_wallets WHERE address=$1", address).Scan(&ownerID)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return ownerID, err
+	}
+	// Existing event orders and balances belong to the wallet's testnet ID.
+	// Keep the chosen owner when another network verifies the address later.
+	err = s.db.QueryRowContext(ctx, `INSERT INTO event_wallets (address, user_id)
+		VALUES ($1, coalesce((SELECT id FROM wallet_users WHERE mode='testnet' AND address=$1), $2))
+		ON CONFLICT (address) DO UPDATE SET address=EXCLUDED.address
+		RETURNING user_id`, address, sessionUserID).Scan(&ownerID)
+	return ownerID, err
+}
+
 type queryer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }

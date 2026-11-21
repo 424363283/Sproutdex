@@ -38,10 +38,11 @@ let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 const user = '0x1111111111111111111111111111111111111111';
 
-async function load(mode: Mode) {
+async function load(mode: Mode, withEvents = false) {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => url === '/v1/markets'
     ? Response.json({ mode, markets: [{ symbol: 'BTC', assetId: 3, szDecimals: 5, maxLeverage: 40 }] })
-    : url === '/v1/trading-config' ? Response.json({ mode, serviceFee: null }) : Response.json([])));
+    : url === '/v1/trading-config' ? Response.json({ mode, serviceFee: null })
+    : url === '/v1/events/markets' && withEvents ? Response.json({ markets: [] }) : Response.json([])));
   await act(async () => { root.render(<App />); });
   const socket = FakeSocket.sockets.find(s => String(s.url).includes('/v1/ws'))!;
   await act(async () => {
@@ -104,6 +105,12 @@ afterEach(async () => {
 });
 
 describe('trading desk', () => {
+  it('offers simulated events alongside the mainnet trading desk', async () => {
+    await load('mainnet', true);
+    expect(host.querySelector('.market-mode')?.textContent).toContain('主网');
+    expect(host.querySelector('a[aria-label="事件合约"]')?.getAttribute('href')).toBe('#events');
+  });
+
   it('defaults to market and lets a zero-balance user adjust a percentage and inspect leverage', async () => {
     await load('mainnet');
     const ticket = host.querySelector<HTMLElement>('#order-form')!;
