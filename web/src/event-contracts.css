@@ -9,12 +9,12 @@
 }
 .terminal.events-shell {
   --ui-padding: 16px;
-  --panel-gap: 12px;
+  --panel-gap: 6px;
   --workspace-title-height: 50px;
   --type-control: .875rem;
   display: flex; flex: 1 0 auto; flex-direction: column;
   gap: var(--panel-gap);
-  padding: var(--panel-gap) clamp(12px, 1.35vw, 24px) max(var(--ui-padding), env(safe-area-inset-bottom));
+  padding: 12px clamp(12px, 1.35vw, 24px) max(var(--ui-padding), env(safe-area-inset-bottom));
 }
 .events-shell .panel { border-color: var(--line); box-shadow: 0 2px 8px #03091033; }
 .events-shell .panel-head {
@@ -60,12 +60,14 @@
 .events-market-select { gap: 6px; align-self: center; justify-self: start; }
 .events-market-select .market-trigger.ant-btn {
   width: auto; min-height: 48px; padding-inline: 10px;
-  border-color: var(--line); background: var(--field);
+  border: 0; background: transparent;
+}
+.events-market-select .market-trigger.ant-btn:not(:disabled):is(:hover, :active, :focus-visible, [aria-expanded="true"]) {
+  border: 0; background: var(--accent-surface);
 }
 .events-market-select .market-name { gap: 4px; }
 .events-market-select .market-name strong { font-size: 1rem; font-family: var(--numeric-font); }
 .events-market-select .market-name strong > span { margin-inline-start: 2px; }
-.events-market-select .market-trigger[aria-expanded="true"] { border-color: var(--accent-border); background: var(--accent-surface); }
 .events-market-select .market-trigger > svg { margin-inline-start: 8px; }
 .events-heading .market-metric {
   grid-area: price; padding-inline-start: 18px; border-inline-start: 1px solid var(--line);
@@ -567,8 +569,8 @@
 @media (max-width: 649px) {
   .terminal.events-shell {
     --ui-padding: 12px;
-    --panel-gap: 9px;
     --workspace-title-height: 44px;
+    padding-block-start: 9px;
     padding-inline: 9px;
   }
   .events-heading { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "picker price" "meta quick"; gap: 10px 8px; }
