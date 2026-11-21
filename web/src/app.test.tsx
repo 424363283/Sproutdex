@@ -111,7 +111,7 @@ describe('trading desk', () => {
     expect(host.querySelector('a[aria-label="事件合约"]')?.getAttribute('href')).toBe('/events');
   });
 
-  it('switches mobile trade screens, fills the limit price and returns to close a position', async () => {
+  it('switches mobile holdings and orders inline and fills the ticket from the portfolio and book', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query.includes('(max-width: 767px)') || query === '(prefers-reduced-motion: reduce)',
       addEventListener() {},
@@ -129,12 +129,24 @@ describe('trading desk', () => {
     await click('买入开多', desk);
     expect(desk.textContent).toContain('模拟成交 · 0.001 BTC');
 
-    const showPositions = desk.querySelector<HTMLButtonElement>('.phone-desk-links button')!;
-    await act(async () => { showPositions.click(); });
+    await input('数量', '0.002');
+    const portfolio = desk.querySelector<HTMLElement>('#portfolio')!;
+    const [positions, orders] = [...portfolio.querySelectorAll<HTMLButtonElement>('[role=tab]')];
+    const currentUrl = location.href;
+    expect(positions?.getAttribute('aria-selected')).toBe('true');
+    await act(async () => { orders?.click(); });
+    expect(orders?.getAttribute('aria-selected')).toBe('true');
+    expect(portfolio.querySelector('[role=tabpanel]')?.textContent).toContain('暂无委托');
+    expect(desk.hidden).toBe(false);
+    expect(desk.querySelector<HTMLInputElement>('input[aria-label="数量"]')?.value).toBe('0.002');
+    expect(location.href).toBe(currentUrl);
+    expect(host.querySelector('[role=dialog]')).toBeNull();
+    await act(async () => { positions?.click(); });
     await act(async () => { await import('./account-table'); });
-    expect(desk.hidden).toBe(true);
-    expect(host.querySelector('h1')?.textContent).toBe('持仓');
-    await click('平仓', host.querySelector<HTMLElement>('#portfolio')!);
+    const scrollIntoView = vi.fn();
+    Object.assign(desk.querySelector('#order-form')!, { scrollIntoView });
+    await click('平仓', portfolio);
+    expect(scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ block: 'start' }));
     expect(desk.hidden).toBe(false);
     expect((desk.querySelector<HTMLInputElement>('input[aria-label="数量"]'))?.value).toBe('0.001');
     expect(desk.querySelector<HTMLInputElement>('input[type=checkbox]')?.checked).toBe(true);

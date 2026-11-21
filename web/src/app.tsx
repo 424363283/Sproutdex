@@ -166,8 +166,9 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
     setSelection(target.symbol);
     const short = position.szi.startsWith('-');
     setDraft({ ...freshDraft, kind: 'market', side: short ? 'buy' : 'sell', size: short ? position.szi.slice(1) : position.szi, reduceOnly: true });
-    if (mobile) { selectMobileView('trade'); return; }
-    document.getElementById('order-form')?.scrollIntoView({ behavior: motion ? 'smooth' : 'instant', block: 'nearest' });
+    document.getElementById('order-form')?.scrollIntoView?.({
+      behavior: motion ? 'smooth' : 'instant', block: mobile ? 'start' : 'nearest',
+    });
   }
 
   function openWallet() {
@@ -212,7 +213,7 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
   const ticket = <Ticket key={'ticket-' + current} mobile={mobile} market={market} mode={mode} desk={desk} onConnect={openWallet}
     draft={draft} setDraft={setDraft} feed={feed} />;
   const portfolio = <Portfolio desk={desk} mode={mode} markets={markets} onClose={prepareClose} onConnect={openWallet}
-    canConnect={canConnect} mobileTab={mobile && (mobileView === 'positions' || mobileView === 'orders') ? mobileView : undefined} />;
+    canConnect={canConnect} mobile={mobile} />;
 
   return <Layout className={'terminal-layout' + (accountPage ? ' account-layout' : '')} data-keyboard-open={keyboardOpen || undefined}>
     <Layout.Header className="masthead">
@@ -277,9 +278,7 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
       <AccountCenter mobile={mobile} mode={mode} desk={desk} markets={markets} eventsAvailable={eventsAvailable}
         onConnect={openWallet} canConnect={canConnect} onFunding={openFunding} followPageLink={followPageLink} />
     </Suspense> : mobile ? <MobileTrade view={mobileView} onSelect={selectMobileView} picker={picker}
-      chart={chart} book={book} order={ticket} portfolio={portfolio} feed={feed} symbol={current}
-      positions={desk.accountFresh ? desk.account.positions.length : undefined}
-      orders={desk.accountFresh ? desk.account.orders.length : undefined} />
+      chart={chart} book={book} order={ticket} portfolio={portfolio} feed={feed} symbol={current} />
     : <Layout.Content id="trade" className="terminal">
       <MarketStrip feed={feed} symbol={current} quote={quote} motion={motion} picker={picker} />
       <Workspace chart={chart} book={book} portfolio={portfolio}

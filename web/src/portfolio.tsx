@@ -14,8 +14,8 @@ const accountTabs = [
   { key: 'fills', label: '成交历史' },
 ] as const;
 
-export function Portfolio({ desk, mode, markets, onClose, onConnect, canConnect, mobileTab }: {
-  desk: TradeDesk; mode: Mode; markets: Market[]; onClose: (position: Position) => void; onConnect: () => void; canConnect: boolean; mobileTab?: 'positions' | 'orders';
+export function Portfolio({ desk, mode, markets, onClose, onConnect, canConnect, mobile }: {
+  desk: TradeDesk; mode: Mode; markets: Market[]; onClose: (position: Position) => void; onConnect: () => void; canConnect: boolean; mobile?: boolean;
 }) {
   const connected = mode === 'demo' ? desk.demoActive : Boolean(desk.address);
   const enabled = mode === 'demo' || desk.authorized;
@@ -24,28 +24,31 @@ export function Portfolio({ desk, mode, markets, onClose, onConnect, canConnect,
 
   function content(key: (typeof accountTabs)[number]['key'], label: string) {
     if (desk.account[key].length) return <Suspense fallback={<EmptyState title="正在加载账户明细" loading />}>
-      <AccountTable tab={key} desk={desk} markets={markets} enabled={enabled} onClose={onClose} mobile={Boolean(mobileTab)} />
+      <AccountTable tab={key} desk={desk} markets={markets} enabled={enabled} onClose={onClose} mobile={mobile} />
     </Suspense>;
     if (!connected) return <EmptyState icon={Wallet} title={connectLabel + '后查看' + label}
       action={<Button onClick={onConnect} disabled={!canConnect}>{connectLabel}</Button>} />;
     return syncing ? <EmptyState title="正在同步账户" loading /> : <AccountActivityEmpty tab={key} />;
   }
 
-  if (mobileTab) return <section id="portfolio" aria-label={mobileTab === 'positions' ? '永续持仓' : '当前委托'}>
-    {content(mobileTab, mobileTab === 'positions' ? '持仓' : '当前委托')}
-  </section>;
+  const tabs = mobile ? accountTabs.filter(({ key }) => key !== 'fills') : accountTabs;
 
-  return <section id="portfolio" className="panel history-panel" aria-label="持仓与订单">
-    <Tabs destroyOnHidden tabBarGutter={4} className="view-tabs portfolio-tabs" classNames={{ header: 'workspace-drag-handle' }}
+  return <section id="portfolio" className={mobile ? 'phone-portfolio' : 'panel history-panel'} aria-label="持仓与订单">
+    <Tabs destroyOnHidden tabBarGutter={mobile ? 16 : 4}
+      className={mobile ? 'phone-portfolio-tabs' : 'view-tabs portfolio-tabs'}
+      classNames={mobile ? undefined : { header: 'workspace-drag-handle' }}
       tabBarExtraContent={{
-        left: <WorkspaceGrip label="持仓" />,
+        left: mobile ? undefined : <WorkspaceGrip label="持仓" />,
         right: syncing ? <span className="sync-tag">同步中</span> : undefined,
       }}
-      items={accountTabs.map(({ key, label }) => {
+      items={tabs.map(({ key, label }) => {
         const count = desk.account[key].length;
+        const visibleCount = connected && (!syncing || count > 0);
         return {
           key,
-          label: <span className="portfolio-tab">{label}{connected && (!syncing || count > 0) && key !== 'fills' &&
+          label: mobile ? <span className="phone-portfolio-tab">
+            {label} <span>{visibleCount ? count : '—'}</span>
+          </span> : <span className="portfolio-tab">{label}{visibleCount && key !== 'fills' &&
             <> <span className="portfolio-tab-count">{count}</span></>}</span>,
           children: content(key, label),
         };

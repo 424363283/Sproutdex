@@ -158,16 +158,16 @@
   .phone-book .book-mid { padding-block: 8px; background: transparent; border: 0; }
   .phone-book .book-mid strong { font: 680 1.05rem/1.1 var(--numeric-font); }
   .phone-book > p { padding-inline: 3px; font-size: var(--type-caption); }
-  .phone-desk-links {
-    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-inline: var(--phone-gutter);
-    border-block: 1px solid var(--line);
-  }
-  .phone-desk-links button {
-    display: flex; align-items: center; gap: 4px; min-height: var(--phone-order-action-height); padding: 4px 6px;
-    border: 0; background: transparent; color: var(--text);
-  }
-  .phone-desk-links button + button { border-inline-start: 1px solid var(--line); }
-  .phone-desk-links button span { color: var(--muted); margin-inline-start: auto; }
+  .phone-portfolio { min-width: 0; margin-inline: var(--phone-gutter); border-block-start: 1px solid var(--line); }
+  .phone-portfolio-tabs.ant-tabs > .ant-tabs-nav { margin: 0; }
+  .phone-portfolio-tabs.ant-tabs > .ant-tabs-nav::before { border-color: var(--line); }
+  .phone-portfolio-tabs .ant-tabs-tab { min-height: 38px; padding: 0 4px; color: var(--muted); font-size: var(--type-control); }
+  .phone-portfolio-tabs .ant-tabs-tab-active .ant-tabs-tab-btn { color: var(--accent-strong); }
+  .phone-portfolio-tab { display: inline-flex; align-items: center; gap: 5px; }
+  .phone-portfolio-tab > span { color: var(--muted); font-size: var(--type-caption); }
+  .phone-portfolio .phone-record { padding-inline: 0; }
+  .phone-portfolio .empty-state { border: 0; background: transparent; }
+  .phone-portfolio .empty-state-action .ant-btn { min-height: var(--phone-order-action-height); }
   .phone-trade-chart { min-height: 300px; }
   .phone-trade-chart .chart-panel { height: clamp(310px, calc(100dvh - 230px), 700px); }
   .phone-trade-chart .chart-tabs,
@@ -190,7 +190,7 @@
   .phone-events .phone-market-header .market-metric dd { font-size: clamp(1.1rem, 5.65vw, 1.4rem); }
   .phone-events .phone-market-header .market-metric small { white-space: nowrap; }
   .phone-events .events-price-panel {
-    height: 320px;
+    height: 280px;
     border: 0; border-radius: 0; background: var(--phone-surface); box-shadow: none;
   }
   .phone-events .events-price-panel > .panel-head { display: none; }
