@@ -162,6 +162,8 @@ export function TradingChart({ symbol, active, loading, createFeed, volume = tru
       const compact = compactOnMobile && container.clientWidth < 560;
       const displayOverrides = compact ? {
         ...overrides,
+        'scalesProperties.fontSize': 10,
+        'paneProperties.legendProperties.showSeriesTitle': false,
         'paneProperties.legendProperties.showStudyTitles': false,
         'paneProperties.legendProperties.showStudyValues': false,
       } : overrides;
@@ -176,11 +178,12 @@ export function TradingChart({ symbol, active, loading, createFeed, volume = tru
           'header_symbol_search', 'symbol_search_hot_key', 'header_compare', 'header_saveload', 'timeframes_toolbar',
           'header_layouttoggle', 'support_multicharts', 'trading_account_manager', 'right_toolbar',
           'show_right_widgets_panel_by_default', 'show_object_tree', 'order_panel',
+          ...(compact ? ['header_undo_redo', 'header_quick_search', 'header_screenshot'] as const : []),
           ...(!volume ? ['create_volume_indicator_by_default' as const] : []),
           ...(allowPageScroll ? ['mouse_wheel_scale', 'vert_touch_drag_scroll'] as const : []),
         ],
         enabled_features: ['disable_legend_inplace_symbol_change', ...(compact ? ['hide_left_toolbar_by_default' as const] : [])],
-        favorites: { intervals: chartResolutions },
+        favorites: { intervals: compact ? chartResolutions.filter(resolution => ['1', '5', '15', '60'].includes(resolution)) : chartResolutions },
       });
       view.onChartReady(() => {
         if (disposed || !view) return;

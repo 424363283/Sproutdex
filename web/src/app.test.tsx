@@ -111,6 +111,29 @@ describe('trading desk', () => {
     expect(host.querySelector('a[aria-label="事件合约"]')?.getAttribute('href')).toBe('/events');
   });
 
+  it('moves the active mobile shortcut with each section jump', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('(max-width: 767px)') || query === '(prefers-reduced-motion: reduce)',
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+    await load('mainnet');
+    const shortcuts = host.querySelector<HTMLElement>('.trading-shortcuts')!;
+    const active = () => shortcuts.querySelector('[aria-current=location]')?.textContent;
+    expect(active()).toBe('图表');
+
+    for (const [label, id] of [['持仓', 'portfolio'], ['下单', 'order'], ['盘口', 'book'], ['图表', 'chart']] as const) {
+      const section = host.querySelector<HTMLElement>('#mobile-trade-' + id)!;
+      const scrollIntoView = vi.fn();
+      Object.assign(section, { scrollIntoView });
+      await click(label, shortcuts);
+      expect(active()).toBe(label);
+      expect(document.activeElement).toBe(section);
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
+    }
+  });
+
   it('defaults to market and lets a zero-balance user adjust a percentage and inspect leverage', async () => {
     await load('mainnet');
     const ticket = host.querySelector<HTMLElement>('#order-form')!;
