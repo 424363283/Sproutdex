@@ -3,12 +3,10 @@ import { ArrowDown, ArrowDownUp, ChevronDown, Search, SearchX, Star } from 'luci
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { EmptyState } from './empty-state';
 import { EventAssetIcon } from './event-asset-icon';
-import { eventProfitBps, type EventAsset, type EventMarket, type EventMarkets, type EventSymbol } from './event-contracts-api';
+import { eventRateRangeText, type EventAsset, type EventRateRanges, type EventMarkets, type EventSymbol } from './event-contracts-api';
 import { priceText } from './market';
 
 const favoritesKey = 'sprout.event-markets.favorites.v1';
-const percent = new Intl.NumberFormat('zh-CN', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 2 });
-export const eventRateText = (bps: number) => percent.format(bps / 10000);
 
 function readFavorites(): EventSymbol[] {
   try {
@@ -35,12 +33,12 @@ function FavoriteButton({ asset, active, onToggle }: {
 type Props = {
   selected: EventAsset;
   assets: EventAsset[];
-  markets: EventMarket[];
+  ranges: EventRateRanges;
   quotes?: EventMarkets['quotes'];
   onSelect: (symbol: EventSymbol) => void;
 };
 
-export function EventMarketPicker({ selected, assets, markets, quotes, onSelect }: Props) {
+export function EventMarketPicker({ selected, assets, ranges, quotes, onSelect }: Props) {
   const [open, setOpen] = useState(false);
   const [favorites, setFavorites] = useState(readFavorites);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
@@ -75,10 +73,7 @@ export function EventMarketPicker({ selected, assets, markets, quotes, onSelect 
     if (favoritesOnly && !favorites.includes(asset.symbol)) return [];
     if (term && ![asset.symbol, asset.symbol + '/USD', asset.name, asset.oracleSymbol]
       .some(value => cleanSearch(value).includes(term))) return [];
-    const rates = markets.filter(row => row.symbol === asset.symbol)
-      .flatMap(row => [eventProfitBps(row, 'up'), eventProfitBps(row, 'down')]);
-    const range = rates.length ? [Math.min(...rates), Math.max(...rates)] as const : undefined;
-    return [{ asset, price: quotes?.[asset.symbol]?.price, range }];
+    return [{ asset, price: quotes?.[asset.symbol]?.price, range: ranges.get(asset.symbol) }];
   }) : [];
   if (sort) rows.sort((a, b) => {
     const direction = sort.direction === 'ascending' ? 1 : -1;
@@ -129,7 +124,7 @@ export function EventMarketPicker({ selected, assets, markets, quotes, onSelect 
             </button>
           </th>
           <td className="event-picker-price">{priceText(price)}</td>
-          <td className="event-picker-rate">{range ? eventRateText(range[0]) + '–' + eventRateText(range[1]) : '—'}</td>
+          <td className="event-picker-rate">{eventRateRangeText(range)}</td>
         </tr>)}</tbody>
       </table>
       {rows.length === 0 && <EmptyState variant="compact" icon={term ? SearchX : Star}

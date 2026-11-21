@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button, ConfigProvider, Form, Input, Modal, Segmented, Select, Table, Tag, notification } from 'antd';
 import Decimal from 'decimal.js';
 import { Check, Plus, Settings2, Wallet } from 'lucide-react';
@@ -8,11 +8,12 @@ import { pollWhenVisible, priceText } from './market';
 import { EventChart } from './event-chart';
 import { EventHistory } from './event-history';
 import { EventAssetIcon } from './event-asset-icon';
-import { EventMarketPicker, eventRateText } from './event-market-picker';
+import { EventMarketPicker } from './event-market-picker';
+import { EventMarketStrip } from './event-market-strip';
 import { buyTheme, sellTheme } from './ticket-theme';
 import { useEventWalletSession, verifyEventWallet, walletNeedsVerification } from './event-wallet-session';
 import {
-  EventRequestError, eventAssetEnabled, eventAssetLabel, eventErrorText, eventProfitBps, eventRequest, fetchEventPositions,
+  EventRequestError, eventAssetEnabled, eventAssetLabel, eventErrorText, eventProfitBps, eventRateRanges, eventRateText, eventRequest, fetchEventPositions,
   legacyEventAssets, readEventHistory, type EventAccount, type EventAction, type EventHistoryItems, type EventHistoryView,
   type EventMarket, type EventMarkets, type EventOrder, type EventSymbol,
 } from './event-contracts-api';
@@ -260,7 +261,8 @@ export default function EventContracts({ mode, owner, getProvider, onConnect }: 
     ? openPositions && { kind: 'orders', data: { items: openPositions } }
     : historyItems;
   const focusedOrder = chartOrder?.outcome === 'open' ? openPositions?.find(order => order.id === chartOrder.id) : chartOrder;
-  const enabledMarkets = markets?.markets.filter(row => row.enabled && eventAssetEnabled(markets, row.symbol)) ?? [];
+  const enabledMarkets = useMemo(() => markets?.markets.filter(row => row.enabled && eventAssetEnabled(markets, row.symbol)) ?? [], [markets]);
+  const rateRanges = useMemo(() => eventRateRanges(enabledMarkets), [enabledMarkets]);
   const configuredAssets = markets?.assets ?? legacyEventAssets;
   const assets = markets ? configuredAssets.filter(asset => enabledMarkets.some(row => row.symbol === asset.symbol)) : configuredAssets;
   const symbol = chartOrder?.symbol ?? (assets.some(asset => asset.symbol === preferredSymbol) ? preferredSymbol : assets[0]?.symbol ?? 'BTC');
@@ -326,8 +328,9 @@ export default function EventContracts({ mode, owner, getProvider, onConnect }: 
 
   return <main className="terminal events-shell">
     {notificationHolder}
+    {assets.length > 0 && <EventMarketStrip assets={assets} ranges={rateRanges} selected={symbol} onSelect={selectMarket} />}
     <section className="panel market-strip events-heading" aria-label="事件合约行情">
-      {selectedAsset ? <EventMarketPicker selected={selectedAsset} assets={assets} markets={enabledMarkets}
+      {selectedAsset ? <EventMarketPicker selected={selectedAsset} assets={assets} ranges={rateRanges}
         quotes={markets?.quotes} onSelect={selectMarket} /> : <span className="muted">暂无开放标的</span>}
       <div className="events-heading-quote">
         <dl className="market-metric">

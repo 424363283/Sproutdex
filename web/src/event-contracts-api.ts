@@ -112,6 +112,27 @@ export function eventProfitBps(market: EventMarket, direction: 'up' | 'down') {
   return (direction === 'up' ? market.upProfitBps : market.downProfitBps) ?? market.profitBps;
 }
 
+const eventPercent = new Intl.NumberFormat('zh-CN', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 2 });
+export const eventRateText = (bps: number) => eventPercent.format(bps / 10000);
+export type EventRateRanges = ReadonlyMap<EventSymbol, readonly [number, number]>;
+
+export function eventRateRanges(markets: EventMarket[]): EventRateRanges {
+  const ranges = new Map<EventSymbol, readonly [number, number]>();
+  for (const market of markets) {
+    const up = eventProfitBps(market, 'up');
+    const down = eventProfitBps(market, 'down');
+    const previous = ranges.get(market.symbol);
+    const low = Math.min(up, down, previous?.[0] ?? up);
+    const high = Math.max(up, down, previous?.[1] ?? up);
+    ranges.set(market.symbol, [low, high]);
+  }
+  return ranges;
+}
+
+export function eventRateRangeText(range?: readonly [number, number]) {
+  return range ? eventRateText(range[0]) + '–' + eventRateText(range[1]) : '—';
+}
+
 const errorMessages: Record<string, string> = {
   event_quote_unavailable: '参考行情暂不可用，请等待读取新报价。',
   event_rules_changed: '交易规则已更新，请核对后重新确认。',
