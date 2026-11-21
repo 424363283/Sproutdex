@@ -276,6 +276,7 @@ export default function EventContracts({ mode, owner, getProvider, onConnect }: 
   const market = available.find(row => row.seconds === seconds) ?? available.find(row => row.seconds === 300) ?? available[0];
   const quote = hasActiveSymbol ? markets?.quotes[symbol] : undefined;
   const fresh = quote && now - Date.parse(quote.observedAt) <= 5000;
+  const displayedPrice = priceText(quote?.price);
   const stakeValue = amounts.test(stake) ? new Decimal(stake) : undefined;
   const validStake = market && stakeValue && stakeValue.gte(market.minAmount) && stakeValue.lte(market.maxAmount);
   const selectedProfit = market ? eventProfitBps(market, direction) : undefined;
@@ -337,14 +338,15 @@ export default function EventContracts({ mode, owner, getProvider, onConnect }: 
         {selectedAsset ? <EventMarketPicker selected={selectedAsset} assets={assets} ranges={rateRanges}
           quotes={markets?.quotes} onSelect={selectMarket} /> : <span className="muted">暂无开放标的</span>}
         <dl className="market-metric">
-          <dt>预言机价格</dt><dd><span>{priceText(quote?.price)}</span> {marketError ? <small title={marketError}>行情不可用</small>
-            : quote && !fresh && <small>行情延迟</small>}</dd>
+          <dt><span>预言机价格</span>{marketError ? <small title={marketError}>行情不可用</small>
+            : quote && !fresh && <small>行情延迟</small>}</dt>
+          <dd title={displayedPrice}>{displayedPrice}</dd>
         </dl>
         <div className="events-market-meta">
-          {market && <dl className="events-heading-rates" aria-label={market.seconds / 60 + ' 分钟净赔付率'}>
-            <div><dt>买涨</dt><dd>{eventRateText(eventProfitBps(market, 'up'))}</dd></div>
-            <div><dt>买跌</dt><dd>{eventRateText(eventProfitBps(market, 'down'))}</dd></div>
-          </dl>}
+          <dl className="events-heading-rates" aria-label={market ? market.seconds / 60 + ' 分钟净赔付率' : '净赔付率'}>
+            <div><dt>买涨</dt><dd>{market ? eventRateText(eventProfitBps(market, 'up')) : '—'}</dd></div>
+            <div><dt>买跌</dt><dd>{market ? eventRateText(eventProfitBps(market, 'down')) : '—'}</dd></div>
+          </dl>
           <span className="events-mode-tag" title="模拟 USDC · 不可兑换">模拟<span className="events-mode-unit">USDC</span></span>
         </div>
         <Button type="primary" className="events-quick-order" aria-controls="event-order-rail" onClick={() => {
