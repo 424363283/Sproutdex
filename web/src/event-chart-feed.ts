@@ -1,7 +1,7 @@
 import type { Bar, IExternalDatafeed, IDatafeedChartApi, LibrarySymbolInfo, ResolutionString, SubscribeBarsCallback } from '../public/charting_library/charting_library';
 import { barsForPeriod, chartResolutions } from './chart-feed';
 import type { ChartFeedFactory } from './chart';
-import { eventRequest, type EventBar, type EventSymbol } from './event-contracts-api';
+import { eventRequest, type EventBar, type EventNamespace, type EventSymbol } from './event-contracts-api';
 import { pollWhenVisible } from './market';
 
 export const eventTicker = (symbol: EventSymbol) => symbol + '/USD';
@@ -22,10 +22,10 @@ function symbolInfo(symbol: EventSymbol): LibrarySymbolInfo {
   };
 }
 
-async function loadBars(symbol: EventSymbol, seconds: number, limit: number, signal: AbortSignal, until?: number) {
+async function loadBars(symbol: EventSymbol, seconds: number, limit: number, signal: AbortSignal, namespace?: EventNamespace, until?: number) {
   const params = new URLSearchParams({ symbol, interval: String(seconds), limit: String(limit) });
   if (until !== undefined) params.set('until', new Date(until).toISOString());
-  const rows = await eventRequest<EventBar[]>('/chart?' + params, { signal });
+  const rows = await eventRequest<EventBar[]>('/chart?' + params, { signal, namespace });
   return rows.map(row => ({
     time: Date.parse(row.time), open: Number(row.open), high: Number(row.high), low: Number(row.low), close: Number(row.close),
   })).filter(bar => Object.values(bar).every(Number.isFinite) && bar.time > 0 && bar.open > 0 && bar.high >= bar.low);
@@ -34,7 +34,7 @@ async function loadBars(symbol: EventSymbol, seconds: number, limit: number, sig
 type Listener = { symbol: EventSymbol; seconds: number; tick: SubscribeBarsCallback; last?: Bar; stop?: () => void };
 const seriesKey = (symbol: EventSymbol, seconds: number) => symbol + '/' + seconds;
 
-export function createEventChartFeed(cutoff: number | undefined, reset: Parameters<ChartFeedFactory>[0], report: Parameters<ChartFeedFactory>[1]) {
+export function createEventChartFeed(cutoff: number | undefined, reset: Parameters<ChartFeedFactory>[0], report: Parameters<ChartFeedFactory>[1], namespace?: EventNamespace) {
   const lifetime = new AbortController();
   const listeners = new Map<string, Listener>();
   const latest = new Map<string, Bar>();
@@ -49,7 +49,7 @@ export function createEventChartFeed(cutoff: number | undefined, reset: Paramete
     listener.stop = pollWhenVisible(async signal => {
       const last = listener.last ?? latest.get(key);
       const limit = last ? barLimit(Math.max(3, (Date.now() - last.time) / (seconds * 1000) + 1)) : 3;
-      const bars = await loadBars(symbol, seconds, limit, signal);
+      const bars = await loadBars(symbol, seconds, limit, signal, namespace);
       if (signal.aborted) return 2500;
       let previous = listener.last ?? latest.get(key);
       for (const bar of bars) {
@@ -84,7 +84,7 @@ export function createEventChartFeed(cutoff: number | undefined, reset: Paramete
       if (request) { activeSeries = key; report(); }
       const until = Math.min(period.to * 1000 - 1, cutoff ?? Infinity);
       const limit = barLimit(Math.max(period.countBack, (period.to - period.from) / seconds) + 1);
-      void loadBars(symbol, seconds, limit, signal, until).then(history => {
+      void loadBars(symbol, seconds, limit, signal, namespace, until).then(history => {
         if (signal.aborted) return;
         const bars = barsForPeriod(history, period);
         if (request && request === requestNumber) {

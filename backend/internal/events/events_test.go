@@ -15,7 +15,7 @@ import (
 	_ "github.com/lib/pq"
 )
 
-func eventTestDB(t *testing.T) *sql.DB {
+func emptyEventDB(t *testing.T) *sql.DB {
 	t.Helper()
 	dsn := os.Getenv("SPROUT_OPS_TEST_DATABASE_URL")
 	if dsn == "" {
@@ -45,6 +45,12 @@ func eventTestDB(t *testing.T) *sql.DB {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
+	return db
+}
+
+func eventTestDB(t *testing.T) *sql.DB {
+	t.Helper()
+	db := emptyEventDB(t)
 	eventExec(t, db, `CREATE TABLE wallet_users(id bigint PRIMARY KEY, address text NOT NULL);
 		INSERT INTO wallet_users VALUES (1, 'first'), (2, 'second')`)
 	for range 2 {

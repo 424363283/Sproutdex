@@ -11,7 +11,7 @@ import (
 )
 
 func (s *Server) eventRiskSettings(w http.ResponseWriter, r *http.Request, _ Staff) {
-	result, err := s.events.RiskPolicy(r.Context())
+	result, err := s.eventEngine(r).RiskPolicy(r.Context())
 	s.eventReply(w, result, err)
 }
 
@@ -27,8 +27,8 @@ func (s *Server) eventSaveRiskSettings(w http.ResponseWriter, r *http.Request, s
 	if !readJSON(w, r, &input) {
 		return
 	}
-	result, err := s.events.SaveRiskPolicy(r.Context(), input.BaseRevision, input.RiskLimits, func(ctx context.Context, tx *sql.Tx, revision int64) error {
-		return audit(ctx, tx, staff.Subject, "publish_event_risk", "events/risk/settings/"+strconv.FormatInt(revision, 10), "")
+	result, err := s.eventEngine(r).SaveRiskPolicy(r.Context(), input.BaseRevision, input.RiskLimits, func(ctx context.Context, tx *sql.Tx, revision int64) error {
+		return eventAudit(r, ctx, tx, staff.Subject, "publish_event_risk", "events/risk/settings/"+strconv.FormatInt(revision, 10))
 	})
 	s.eventReply(w, result, err)
 }
@@ -42,7 +42,7 @@ func (s *Server) eventRiskFlags(w http.ResponseWriter, r *http.Request, _ Staff)
 		return
 	}
 	if before, ok := eventCursor(w, r); ok {
-		result, err := s.events.RiskFlags(r.Context(), before, lookup, status)
+		result, err := s.eventEngine(r).RiskFlags(r.Context(), before, lookup, status)
 		s.eventReply(w, result, err)
 	}
 }
@@ -57,8 +57,8 @@ func (s *Server) eventReleaseRisk(w http.ResponseWriter, r *http.Request, staff 
 		fail(w, http.StatusBadRequest, "invalid_filter")
 		return
 	}
-	err = s.events.ReleaseRisk(r.Context(), id, func(ctx context.Context, tx *sql.Tx, id int64) error {
-		return audit(ctx, tx, staff.Subject, "release_event_risk", "events/risk/flags/"+strconv.FormatInt(id, 10), "")
+	err = s.eventEngine(r).ReleaseRisk(r.Context(), id, func(ctx context.Context, tx *sql.Tx, id int64) error {
+		return eventAudit(r, ctx, tx, staff.Subject, "release_event_risk", "events/risk/flags/"+strconv.FormatInt(id, 10))
 	})
 	if err != nil {
 		s.eventReply(w, nil, err)

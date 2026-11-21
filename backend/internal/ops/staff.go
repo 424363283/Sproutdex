@@ -34,12 +34,13 @@ type oidcClient struct {
 }
 
 type Staff struct {
-	Subject          string `json:"subject"`
-	Name             string `json:"name"`
-	Role             string `json:"role"`
-	CSRFToken        string `json:"csrfToken"`
-	CanInvite        bool   `json:"canInvite"`
-	EventsSimulation bool   `json:"eventsSimulation,omitempty"`
+	Subject           string `json:"subject"`
+	Name              string `json:"name"`
+	Role              string `json:"role"`
+	CSRFToken         string `json:"csrfToken"`
+	CanInvite         bool   `json:"canInvite"`
+	EventsSimulation  bool   `json:"eventsSimulation,omitempty"`
+	EventsCashNetwork string `json:"eventsCashNetwork,omitempty"`
 }
 
 func approvedRole(role string) bool {
@@ -290,6 +291,9 @@ func (s *Server) staffSession(w http.ResponseWriter, r *http.Request) (Staff, bo
 func (s *Server) staffInfo(w http.ResponseWriter, _ *http.Request, staff Staff) {
 	staff.CanInvite = s.localAuth != nil && staff.Role == superadminRole
 	staff.EventsSimulation = s.events != nil
+	if s.realEvents != nil {
+		staff.EventsCashNetwork = s.realEvents.Network()
+	}
 	writeJSON(w, http.StatusOK, staff)
 }
 

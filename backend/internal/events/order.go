@@ -39,6 +39,11 @@ func (s *Service) Order(ctx context.Context, user int64, key string, intent Inte
 	}
 	payload := string(raw)
 	return s.userChange(ctx, user, key, "order", payload, func(tx *sql.Tx, revision int64) (int64, error) {
+		if s.cash {
+			if err := requireCustody(ctx, tx, stake, 0); err != nil {
+				return 0, err
+			}
+		}
 		if intent.Revision != revision {
 			return 0, conflict("event_rules_changed")
 		}

@@ -284,3 +284,71 @@ func TestEventOrderReportsMatchWalletAndPeriod(t *testing.T) {
 		t.Fatalf("as-of report should exclude future and open orders: %+v, %v", loss, err)
 	}
 }
+
+func TestRealEventRoutesKeepWalletsAndRulesSeparate(t *testing.T) {
+	ctx := context.Background()
+	db := testDB(t)
+	cash, err := events.OpenCash(ctx, emptyOpsTestDB(t), events.CashConfig{
+		Network: "testnet", Address: "0x1000000000000000000000000000000000000000",
+		Treasury: "0x2000000000000000000000000000000000000000", Token: "USDC:0x55555555555555555555555555555555",
+		MaxTransfer: "50", MaxCustody: "200",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := New(ctx, db, Config{TradeOrigin: tradeURL, AdminOrigin: adminURL, InternalToken: secret,
+		AllowLoopbackHTTP: true, EventsSimulation: true, RealEvents: cash})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.oidc = &oidcClient{roles: map[string]string{}}
+	h := server.Handler()
+	support := testStaff(t, server, "cash-support", "support")
+	operator := testStaff(t, server, "cash-operator", "operator")
+	first := verifyTestWallet(t, h, 7, "testnet")
+	mainnet := verifyTestWallet(t, h, 7, "mainnet")
+	_, address := walletForTest(7)
+
+	walletRequest := func(session testRequest, method, path, body string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(method, tradeURL+path, strings.NewReader(body))
+		r.Header.Set("Origin", tradeURL)
+		r.Header.Set("X-Sprout-Wallet", address)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Idempotency-Key", "cash-wallet-route")
+		r.AddCookie(session.cookie)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s %s: got %d %s, want %d", method, path, w.Code, w.Body, want)
+		}
+		return w
+	}
+
+	walletRequest(first, http.MethodPost, "/v1/events/demo-credit", "{}", http.StatusOK)
+	walletRequest(first, http.MethodPost, "/v1/real-events/demo-credit", "{}", http.StatusNotFound)
+	walletRequest(mainnet, http.MethodGet, "/v1/real-events/account", "", http.StatusForbidden)
+	account := parseData[events.Account](t, walletRequest(first, http.MethodGet, "/v1/real-events/account", "", http.StatusOK))
+	if account.Funding != "0" || account.Credited {
+		t.Fatalf("cash account included demo funds: %+v", account)
+	}
+	walletRequest(first, http.MethodPost, "/v1/real-events/cash/deposit", `{"amount":"10"}`, http.StatusConflict)
+	walletRequest(first, http.MethodPost, "/v1/real-events/cash/withdrawal", `{"amount":"10"}`, http.StatusConflict)
+	request(t, h, http.MethodGet, adminURL+"/admin-api/real-events/cash/health", nil, testRequest{}, http.StatusUnauthorized)
+	health := parseData[events.CashHealth](t, request(t, h, http.MethodGet, adminURL+"/admin-api/real-events/cash/health", nil, support, http.StatusOK))
+	if health.Healthy || health.Expected != "0" || health.Network != "testnet" {
+		t.Fatalf("unexpected custody health: %+v", health)
+	}
+	state := parseData[events.AdminState](t, request(t, h, http.MethodGet, adminURL+"/admin-api/real-events/state", nil, support, http.StatusOK))
+	state.Rules.Enabled = true
+	input := struct {
+		BaseRevision int64 `json:"baseRevision"`
+		events.Rules
+	}{BaseRevision: state.Revision, Rules: state.Rules}
+	request(t, h, http.MethodPost, adminURL+"/admin-api/real-events/rules", input, operator, http.StatusOK)
+	demo := parseData[events.AdminState](t, request(t, h, http.MethodGet, adminURL+"/admin-api/events/state", nil, support, http.StatusOK))
+	if demo.Revision != 1 || !demo.Enabled || demo.Reserve != "100000" {
+		t.Fatalf("cash publication changed demo rules: %+v", demo)
+	}
+	request(t, h, http.MethodPost, adminURL+"/admin-api/real-events/cash/withdrawals/1/approve", struct{}{}, operator, http.StatusForbidden)
+}

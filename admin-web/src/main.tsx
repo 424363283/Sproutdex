@@ -19,6 +19,7 @@ const InboxPage = lazy(() => import('./notices').then(module => ({ default: modu
 const EventsPage = lazy(() => import('./events'));
 const EventOrdersPage = lazy(() => import('./event-orders'));
 const EventRiskPage = lazy(() => import('./event-risk'));
+const EventCashPage = lazy(() => import('./event-cash'));
 
 const opsTheme: ThemeConfig = {
   algorithm: theme.darkAlgorithm,
@@ -45,6 +46,7 @@ const sections = {
   announcements: { label: '公告', icon: Megaphone, description: '编辑并发布交易端公开公告。' },
   inbox: { label: '站内信', icon: Mail, description: '向已验证的钱包发送站内信并查看发送记录。' },
   events: { label: '事件合约', icon: Timer, description: '管理模拟合约规则、赔付储备和结算记录。' },
+  'real-events': { label: '托管事件合约', icon: ShieldCheck, description: '查看 HyperCore 托管余额、赔付储备和提现复核。' },
   config: { label: '运营配置', icon: Settings2, description: '管理充值开关、服务费率和交易页提示的生效版本。' },
   audit: { label: '审计', icon: History, description: '查询运营操作、配置变更和经手管理员。' },
   staff: { label: '管理员', icon: UserRoundCog, description: '邀请管理员，分配角色和停用后台访问。' },
@@ -200,6 +202,7 @@ function Admin() {
   const visibleSections = (Object.keys(sections) as Section[]).filter(section => {
     if (section === 'staff') return staff.role === 'superadmin';
     if (section === 'events') return staff.eventsSimulation === true;
+    if (section === 'real-events') return Boolean(staff.eventsCashNetwork);
     if (section === 'announcements' || section === 'inbox') return staff.role === 'operator' || staff.role === 'superadmin';
     return true;
   });
@@ -251,6 +254,7 @@ function Admin() {
           {section === 'announcements' && <AnnouncementsPage staff={staff} />}
           {section === 'inbox' && <InboxPage staff={staff} />}
           {section === 'events' && route.eventView === 'config' && <EventsPage staff={staff} />}
+          {section === 'real-events' && <EventCashPage staff={staff} />}
           {section === 'events' && route.eventView === 'orders' && <EventOrdersPage key={route.query} initialQuery={route.query} />}
           {section === 'events' && route.eventView === 'risk' && <EventRiskPage staff={staff}
             onViewWallet={address => navigate('/events/orders?' + new URLSearchParams({ q: address }))} />}

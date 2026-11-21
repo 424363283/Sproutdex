@@ -18,14 +18,14 @@ import { AccountEquity } from './account-equity';
 import { Portfolio } from './portfolio';
 import { Ticket } from './ticket';
 import { useMotion } from './trading-motion';
-import { NETWORK_LABELS, type Draft, type Position, type SymbolName } from './types';
+import { NETWORK_LABELS, type Draft, type LiveMode, type Position, type SymbolName } from './types';
 import { useTradingConfig } from './service-fee';
 import sproutMark from './sprout-mark.svg';
 import type { WalletConnection } from './wallet';
 import { Workspace } from './workspace';
 import { EmptyState } from './empty-state';
 import { SproutIndicator } from './sprout-loading';
-import { eventRequest, type EventMarkets } from './event-contracts-api';
+import { eventRequest, EventRequestError, type EventMarkets, type EventNamespace } from './event-contracts-api';
 import { useTerminalNavigation } from './terminal-navigation';
 import { useMobileKeyboard, useMobileTerminal } from './mobile-terminal';
 import { MobileTrade, type MobileTradeView } from './mobile-trade';
@@ -114,7 +114,9 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
   const accountPage = page === 'account';
   const eventPage = page === 'events';
   const tradePage = page === 'trade';
-  const [eventsAvailable, setEventsAvailable] = useState(false);
+  const [eventsAvailable, setEventsAvailable] = useState<boolean>();
+  const [cashNetwork, setCashNetwork] = useState<LiveMode>();
+  const [eventNamespace, setEventNamespace] = useState<EventNamespace>('events');
   const [selection, setSelection] = useState<SymbolName>('BTC');
   const [candleStream] = useState(createCandleStream);
   const market = markets.find(m => m.symbol === selection) ?? markets.find(m => marketSection(m));
@@ -140,11 +142,19 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
     const controller = new AbortController();
     void eventRequest<EventMarkets>('/markets', { signal: controller.signal }).then(state => {
       if (!controller.signal.aborted && Array.isArray(state.markets)) setEventsAvailable(true);
-    }).catch(() => {
-      if (!controller.signal.aborted) setEventsAvailable(false);
+    }).catch(error => {
+      if (!controller.signal.aborted && error instanceof EventRequestError && error.status === 404) setEventsAvailable(false);
+    });
+    void eventRequest<EventMarkets>('/markets', { signal: controller.signal, namespace: 'real-events' }).then(state => {
+      if (!controller.signal.aborted) setCashNetwork(state.cashNetwork);
+    }).catch(error => {
+      if (!controller.signal.aborted && error instanceof EventRequestError && error.status === 404) setCashNetwork(undefined);
     });
     return () => controller.abort();
   }, [live, loading]);
+
+  const cashAvailable = Boolean(live && cashNetwork === mode);
+  const activeEventNamespace = cashAvailable && (eventsAvailable === false || eventNamespace === 'real-events') ? 'real-events' : 'events';
 
   const select = useCallback((symbol: SymbolName) => {
     if (symbol === current) return;
@@ -226,7 +236,7 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
           <a href="/trade" onClick={followPageLink} aria-label="永续交易" aria-current={tradePage ? 'page' : undefined}>
             <CandlestickChart size={16} /><span>{mobile ? '永续' : '永续交易'}</span>
           </a>
-          {live && (eventsAvailable || eventPage) && <a href="/events" onClick={followPageLink} aria-label="事件合约" aria-current={eventPage ? 'page' : undefined}>
+          {live && (eventsAvailable || cashAvailable || eventPage) && <a href="/events" onClick={followPageLink} aria-label="事件合约" aria-current={eventPage ? 'page' : undefined}>
             <Timer size={16} /><span>{mobile ? '事件' : '事件合约'}</span>
           </a>}
           <a href="/account" onClick={followPageLink} aria-label="个人中心" aria-current={accountPage ? 'page' : undefined}>
@@ -270,12 +280,14 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
       <SproutIndicator size={82} /><span>正在加载事件合约</span>
     </main>}>
       {live && !loading
-        ? <EventContracts mobile={mobile} key={desk.address ?? 'guest'} mode={mode} owner={desk.address} getProvider={desk.getFundingProvider} onConnect={openWallet} />
+        ? <EventContracts mobile={mobile} key={(desk.address ?? 'guest') + ':' + mode + ':' + activeEventNamespace}
+          namespace={activeEventNamespace} switchNamespace={cashAvailable && eventsAvailable !== false ? setEventNamespace : undefined}
+          mode={mode} owner={desk.address} getProvider={desk.getFundingProvider} onConnect={openWallet} />
         : <main className="sprout-page-loading"><span>{loading ? '正在连接交易服务' : '事件合约暂不可用'}</span></main>}
     </Suspense> : accountPage ? <Suspense fallback={<main className="sprout-page-loading" role="status">
       <SproutIndicator size={82} /><span>正在加载个人中心</span>
     </main>}>
-      <AccountCenter mobile={mobile} mode={mode} desk={desk} markets={markets} eventsAvailable={eventsAvailable}
+      <AccountCenter mobile={mobile} mode={mode} desk={desk} markets={markets} eventsAvailable={eventsAvailable === true}
         onConnect={openWallet} canConnect={canConnect} onFunding={openFunding} followPageLink={followPageLink} />
     </Suspense> : mobile ? <MobileTrade view={mobileView} onSelect={selectMobileView} picker={picker}
       chart={chart} book={book} order={ticket} portfolio={portfolio} feed={feed} symbol={current} />

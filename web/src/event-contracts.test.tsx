@@ -187,3 +187,89 @@ it.each([['mainnet', false], ['testnet', false], ['mainnet', true]] as const)(
   await act(async () => ledger?.click());
   expect(history?.querySelector('[aria-label="资金变动"]')?.textContent).toContain('事件可用 → 冻结本金');
 });
+
+it('uses the separate HyperCore namespace and never offers the simulation faucet in custody mode', async () => {
+  const now = new Date().toISOString();
+  const attempted: { key: string | null; body: unknown }[] = [];
+  const endpoints: string[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (input: string, options?: RequestInit) => {
+    endpoints.push(input);
+    if (input === '/v1/session') return Response.json({ mode: 'testnet', address: owner });
+    if (input === '/v1/real-events/markets') return Response.json({
+      revision: 1, enabled: false, source: 'fixture', serverTime: now, quotes: {}, markets: [],
+      cashNetwork: 'testnet', cashReady: true,
+    });
+    if (input === '/v1/real-events/account') return Response.json({
+      funding: '0', event: '0', frozen: '0', credited: false, open: 0,
+    });
+    if (input === '/v1/real-events/cash/deposit' && options?.method === 'POST') {
+      const headers = new Headers(options.headers);
+      expect(headers.get('X-Sprout-Wallet')).toBe(owner);
+      attempted.push({ key: headers.get('Idempotency-Key'), body: JSON.parse(String(options.body)) });
+      if (attempted.length === 1) throw new Error('Lost response');
+      return Response.json({
+        id: '1', kind: 'deposit', amount: '5', state: 'pending', wallet: owner, createdAt: now,
+        action: { type: 'sendAsset', hyperliquidChain: 'Testnet', destination: '0x2000000000000000000000000000000000000000',
+          sourceDex: 'spot', destinationDex: 'spot', token: 'USDC:0x55555555555555555555555555555555',
+          amount: '5', fromSubAccount: '', nonce: Date.parse(now) },
+      });
+    }
+    return Response.json({ items: [] });
+  }));
+
+  await act(async () => root.render(<EventContracts mobile={false} mode="testnet" namespace="real-events" owner={owner}
+    getProvider={() => undefined} onConnect={() => {}} />));
+  expect(host.querySelector('[aria-label="测试资金"]')).toBeTruthy();
+  await act(async () => button('资金管理').click());
+  const dialog = document.body.querySelector('[role="dialog"]');
+  expect(dialog?.textContent).not.toContain('领取 10,000');
+  const field = dialog?.querySelector('[aria-label="充提金额"]');
+  const dialogButton = (label: string) => Array.from(dialog?.querySelectorAll('button') ?? [])
+    .find(item => item.textContent?.includes(label));
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, '5');
+    field?.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => dialogButton('生成充值请求')?.click());
+  await act(async () => dialogButton('重试同一笔请求')?.click());
+  expect(attempted).toHaveLength(2);
+  expect(attempted[0]?.key).toBeTruthy();
+  expect(attempted[1]).toEqual(attempted[0]);
+  expect(dialogButton('签名并转账')).toBeTruthy();
+  expect(endpoints.some(path => path.startsWith('/v1/events/'))).toBe(false);
+});
+
+it('discards an expired deposit instruction before opening the wallet prompt', async () => {
+  const now = new Date().toISOString();
+  const getProvider = vi.fn(() => undefined);
+  vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+    if (input === '/v1/session') return Response.json({ mode: 'testnet', address: owner });
+    if (input === '/v1/real-events/markets') return Response.json({
+      revision: 1, enabled: false, source: 'fixture', serverTime: now, quotes: {}, markets: [],
+      cashNetwork: 'testnet', cashReady: true,
+    });
+    if (input === '/v1/real-events/account') return Response.json({
+      funding: '0', event: '0', frozen: '0', credited: false, open: 0,
+    });
+    if (input === '/v1/real-events/cash?') return Response.json({ items: [{
+      id: '1', kind: 'deposit', amount: '5', state: 'pending', wallet: owner,
+      createdAt: new Date(Date.parse(now) - 16 * 60_000).toISOString(),
+      action: { type: 'sendAsset', hyperliquidChain: 'Testnet', destination: '0x2000000000000000000000000000000000000000',
+        sourceDex: 'spot', destinationDex: 'spot', token: 'USDC:0x55555555555555555555555555555555',
+        amount: '5', fromSubAccount: '', nonce: Date.parse(now) - 16 * 60_000 },
+    }] });
+    return Response.json({ items: [] });
+  }));
+
+  await act(async () => root.render(<EventContracts mobile={false} mode="testnet" namespace="real-events" owner={owner}
+    getProvider={getProvider} onConnect={() => {}} />));
+  await act(async () => button('资金管理').click());
+  const dialog = document.body.querySelector('[role="dialog"]');
+  const dialogButton = (text: string) => Array.from(dialog?.querySelectorAll('button') ?? []).find(item => item.textContent?.includes(text));
+  expect(dialogButton('查看请求')).toBeTruthy();
+  await act(async () => dialogButton('查看请求')?.click());
+  await act(async () => dialogButton('签名并转账')?.click());
+  expect(getProvider).not.toHaveBeenCalled();
+  expect(dialog?.textContent).toContain('充值签名时间已结束');
+  expect(dialogButton('签名并转账')).toBeUndefined();
+});

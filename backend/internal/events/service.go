@@ -18,6 +18,9 @@ import (
 //go:embed schema.sql
 var schema string
 
+//go:embed demo_seed.sql
+var demoSeed string
+
 const (
 	micro        int64 = 1000000
 	demoCredit         = 10000 * micro
@@ -42,11 +45,29 @@ func (p *Problem) Error() string { return p.Code }
 func conflict(code string) error { return &Problem{http.StatusConflict, code} }
 func invalid(code string) error  { return &Problem{http.StatusBadRequest, code} }
 
-type Service struct{ db *sql.DB }
+type Service struct {
+	db   *sql.DB
+	cash bool
+}
 
 func New(db *sql.DB) *Service { return &Service{db: db} }
 
 func Migrate(ctx context.Context, tx *sql.Tx) error {
+	var cash bool
+	if err := tx.QueryRowContext(ctx, "SELECT to_regclass('event_custody') IS NOT NULL").Scan(&cash); err != nil {
+		return err
+	}
+	if cash {
+		return errors.New("simulation migration cannot run in the event custody schema")
+	}
+	if err := migrateEngine(ctx, tx); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, demoSeed)
+	return err
+}
+
+func migrateEngine(ctx context.Context, tx *sql.Tx) error {
 	if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS event_assets (symbol text PRIMARY KEY)`); err != nil {
 		return err
 	}
@@ -196,7 +217,7 @@ func policy(ctx context.Context, db queryer) (Policy, error) {
 	return result, json.Unmarshal(raw, &result.Rules)
 }
 
-// All simulated balance mutations take this lock before locking orders or accounts.
+// All event balance mutations take this lock before locking orders or accounts.
 // The collector only appends evidence and does not acquire this lock.
 func (s *Service) update(ctx context.Context, change func(*sql.Tx, int64) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -387,7 +408,7 @@ func post(ctx context.Context, tx *sql.Tx, journal int64, debit, credit string, 
 	}
 	var ignored int64
 	err := tx.QueryRowContext(ctx, `UPDATE event_accounts SET balance=balance-$2
-		WHERE account=$1 AND (balance>=$2 OR account='issuance') RETURNING balance`, debit, value).Scan(&ignored)
+		WHERE account=$1 AND (balance>=$2 OR account IN ('issuance','chain_clearing')) RETURNING balance`, debit, value).Scan(&ignored)
 	if errors.Is(err, sql.ErrNoRows) && insufficient != "" {
 		return conflict(insufficient)
 	}
@@ -402,6 +423,9 @@ func post(ctx context.Context, tx *sql.Tx, journal int64, debit, credit string, 
 }
 
 func (s *Service) Credit(ctx context.Context, user int64, key string) (Receipt, error) {
+	if s.cash {
+		return Receipt{}, conflict("demo_credit_unavailable")
+	}
 	return s.userChange(ctx, user, key, "credit", "", func(tx *sql.Tx, _ int64) (int64, error) {
 		var exists bool
 		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM event_journals WHERE user_id=$1 AND kind='credit')", user).Scan(&exists); err != nil {

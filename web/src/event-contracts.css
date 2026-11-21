@@ -628,3 +628,45 @@
   .events-mode-unit { display: none; }
   .events-history .portfolio-tab > svg { display: none; }
 }
+
+.events-funds-mode {
+  display: flex;
+  margin-bottom: 6px;
+}
+
+.phone-events .events-funds-mode {
+  padding: 6px 12px 0;
+}
+
+.events-cash-funding,
+.events-cash-instruction {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.events-cash-funding {
+  border-block: 1px solid var(--line);
+  padding-block: 10px;
+}
+
+.events-cash-instruction code {
+  overflow-wrap: anywhere;
+  font-size: 11px;
+}
+
+.events-cash-records {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.events-cash-records li,
+.events-cash-record-pages {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}

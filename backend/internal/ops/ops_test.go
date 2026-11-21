@@ -73,7 +73,7 @@ func TestEmptyAndOverLimitFeeInputs(t *testing.T) {
 	}
 }
 
-func testDB(t *testing.T) *sql.DB {
+func emptyOpsTestDB(t *testing.T) *sql.DB {
 	t.Helper()
 	dsn := os.Getenv("SPROUT_OPS_TEST_DATABASE_URL")
 	if dsn == "" {
@@ -105,6 +105,12 @@ func testDB(t *testing.T) *sql.DB {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
+	return db
+}
+
+func testDB(t *testing.T) *sql.DB {
+	t.Helper()
+	db := emptyOpsTestDB(t)
 	if err := Migrate(context.Background(), db); err != nil {
 		t.Fatal(err)
 	}

@@ -188,3 +188,41 @@ pnpm build
 压测默认将每秒 10 条盘口快照发给 1,000 个连接，持续 60 秒。输出到达客户端的 P50、P95、P99 和交付率。测试网验收使用有测试余额的钱包完成限价单挂撤、IOC 开仓和只减仓平仓，核对成交记录和持仓。主网与测试网页面底部显示当前钱包会话最多 100 笔签名到回执的 P50 和 P95。
 
 本机 macOS arm64 复测设置 `GOMAXPROCS=2` 和 `GOMEMLIMIT=2GiB`，共交付 600,000 / 600,000 条快照。P50 为 9.15 ms，P95 为 22.00 ms，P99 为 63.13 ms。该测量使用本机回环连接。
+
+## HyperCore 托管事件合约
+
+托管事件合约和模拟事件合约使用独立的 PostgreSQL schema、账户、规则、订单和价格采集状态。永续交易继续走现有 Hyperliquid 集成。在资金页，用户用本人主钱包签署 HyperCore 现货 USDC 转账，到账后从平台资金划入事件账户。提取时先划回平台资金，申请金额冻结，原路转回本人 HyperCore 现货账户。
+
+默认关闭托管事件入口。仅在明确配置试运行后，为交易和运营服务配置相同的以下变量。首次启用应使用测试网，并让交易端的 `DEX_MODE` 匹配。
+
+| 环境变量 | 值 |
+| --- | --- |
+| `SPROUT_REAL_EVENTS` | `true` |
+| `SPROUT_REAL_EVENTS_DATABASE_SCHEMA` | 预先创建的专用 schema，例如 `sprout_event_custody_test` |
+| `SPROUT_REAL_EVENTS_NETWORK` | `testnet` 或 `mainnet` |
+| `SPROUT_REAL_EVENTS_CUSTODY` | 专用 HyperCore 现货托管钱包，首次启动时余额为零 |
+| `SPROUT_REAL_EVENTS_TREASURY` | 独立的赔付储备拨款钱包 |
+| `SPROUT_REAL_EVENTS_TOKEN` | 从对应网络的官方 `spotMeta` 验证后配置的 `USDC:0x…` |
+| `SPROUT_REAL_EVENTS_MAX_TRANSFER` | 单次充值、下单本金、提现金额上限，单位 USDC |
+| `SPROUT_REAL_EVENTS_MAX_CUSTODY` | 新充值和新单使用的托管总额度上限，单位 USDC |
+
+首次建账时固化这些参数。测试网和主网各使用独立的 schema、钱包与参数。后台验证官方原生 USDC 元数据，再比对托管钱包流水和现货余额。充值按签署请求的 nonce、账户地址、币种、金额和协议哈希入账。页面允许在创建请求后 15 分钟内发起签名。已经提交的转账即使稍晚到账，也按对应的签名请求记入原钱包。同路由无法对应请求的收款进入待认领余额，由运营人工核查。金额精确到 6 位小数，V1 自动处理免手续费的原生 USDC 现货转账。已有持仓在对账异常时继续按原规则结算，对账恢复前暂停新单和出款复核，并隐藏已复核的出款指令。
+
+可用赔付储备从零开始。用设定的拨款钱包发送 USDC 到托管钱包，等后台的储备金额和对账状态更新。再进入「托管事件合约 → 交易规则」发布开放新单。接受订单时同时冻结用户本金和最高净赔付。开单前确认独立签名权限、运营限额、对账异常处理和适用合规要求。
+
+### 出款
+
+1. 运营人员初审，另一位审批员复核。复核绑定原钱包、金额、币种、网络和 nonce。审批员从后台复制该笔出款 JSON 给独立签名环境。
+2. 在独立环境核对后台审批记录。用独立配置的网络、托管钱包、原生 USDC 标识和出款限额准备 EIP-712 文件。以下命令在 `web` 目录执行，依赖使用应用锁文件安装。
+
+   ```sh
+   node scripts/event-cash-signer.mjs typed-data manifest.json > typed-data.json
+   ```
+
+3. 用指定托管钱包在钱包工具或签名设备签署 `typed-data.json`，将 65 字节十六进制签名保存为 `signature.txt`。独立环境验证签名和配置，并提交同一个 nonce。
+
+   ```sh
+   node scripts/event-cash-signer.mjs submit manifest.json signature.txt
+   ```
+
+4. 后台根据托管钱包的规范流水确认实际到账。交易接口应答表示接单，最终状态以账本为准。超时或结果不明确时保持冻结，核查同一 nonce。工具只允许在复核后一小时内签署或提交。已复核的请求需要核清链上结果后人工处置，避免换 nonce 重复付款。托管私钥由独立环境管理。

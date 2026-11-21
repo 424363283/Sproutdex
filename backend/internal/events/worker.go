@@ -80,13 +80,17 @@ func (s *Service) collect(ctx context.Context) error {
 	}
 	defer db.Close()
 	var leader bool
-	if err := db.QueryRowContext(ctx, "SELECT pg_try_advisory_lock($1)", feedLock).Scan(&leader); err != nil || !leader {
+	lock := feedLock
+	if s.cash {
+		lock++
+	}
+	if err := db.QueryRowContext(ctx, "SELECT pg_try_advisory_lock($1)", lock).Scan(&leader); err != nil || !leader {
 		return err
 	}
 	defer func() {
 		stop, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		if _, err := db.ExecContext(stop, "SELECT pg_advisory_unlock($1)", feedLock); err != nil {
+		if _, err := db.ExecContext(stop, "SELECT pg_advisory_unlock($1)", lock); err != nil {
 			// Discard the physical session if it might still hold the lock.
 			_ = db.Raw(func(any) error { return driver.ErrBadConn })
 		}

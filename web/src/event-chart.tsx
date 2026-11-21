@@ -5,7 +5,7 @@ import type { EntityId, IChartWidgetApi } from '../public/charting_library/chart
 import { TradingChart, type ChartFeedFactory } from './chart';
 import { EmptyState } from './empty-state';
 import { createEventChartFeed, eventTicker } from './event-chart-feed';
-import type { EventOrder, EventSymbol } from './event-contracts-api';
+import type { EventNamespace, EventOrder, EventSymbol } from './event-contracts-api';
 import { createEventPositionLines } from './event-position-lines';
 import { priceText } from './market';
 
@@ -20,13 +20,13 @@ function addMovingAverages(chart: IChartWidgetApi) {
     chart.createStudy('Moving Average', true, false, { length }, { 'plot.color': color, 'plot.linewidth': 1 })));
 }
 
-export function EventChart({ symbol, enabled, unavailable, positions, now, marker, onClearMarker, active = true }: {
+export function EventChart({ symbol, enabled, unavailable, positions, now, marker, onClearMarker, active = true, namespace }: {
   symbol: EventSymbol; enabled: boolean; unavailable: boolean; positions: readonly EventOrder[]; now: number;
-  active?: boolean; marker?: EventOrder; onClearMarker: () => void;
+  namespace?: EventNamespace; active?: boolean; marker?: EventOrder; onClearMarker: () => void;
 }) {
   const replay = marker?.outcome !== 'open' ? marker : undefined;
   const cutoff = replay && Date.parse(replay.expiresAt);
-  const createFeed = useCallback<ChartFeedFactory>((reset, report) => createEventChartFeed(cutoff, reset, report), [cutoff]);
+  const createFeed = useCallback<ChartFeedFactory>((reset, report) => createEventChartFeed(cutoff, reset, report, namespace), [cutoff, namespace]);
   const current = useRef({ positions, now });
   current.current = { positions, now };
   const positionLines = useRef<ReturnType<typeof createEventPositionLines> | undefined>(undefined);

@@ -12,28 +12,55 @@ import (
 	"vector-perps/backend/internal/events"
 )
 
-func (s *Server) RunEvents(ctx context.Context) { s.events.Run(ctx, s.log) }
+func (s *Server) RunEvents(ctx context.Context) {
+	if s.realEvents != nil {
+		go s.realEvents.Run(ctx, s.log)
+	}
+	if s.events != nil {
+		s.events.Run(ctx, s.log)
+	}
+}
 
-func (s *Server) registerEvents(mux *http.ServeMux) {
-	mux.HandleFunc("GET /v1/events/markets", s.tradeRequest(s.eventMarkets, false))
-	mux.HandleFunc("GET /v1/events/chart", s.tradeRequest(s.eventChart, false))
-	mux.HandleFunc("GET /v1/events/account", s.eventWallet(s.eventAccount, false))
-	mux.HandleFunc("GET /v1/events/account/summary", s.eventWallet(s.eventAccountSummary, false))
-	mux.HandleFunc("GET /v1/events/ledger", s.eventWallet(s.eventLedger, false))
-	mux.HandleFunc("GET /v1/events/orders", s.eventWallet(s.eventOrders, false))
-	mux.HandleFunc("POST /v1/events/demo-credit", s.eventWallet(s.eventCredit, true))
-	mux.HandleFunc("POST /v1/events/transfers", s.eventWallet(s.eventTransfer, true))
-	mux.HandleFunc("POST /v1/events/orders", s.eventWallet(s.eventOrder, true))
-	mux.HandleFunc("GET /admin-api/events/state", s.staffRequest(s.eventAdmin, false))
-	mux.HandleFunc("GET /admin-api/events/orders", s.staffRequest(s.eventAdminOrders, false))
-	mux.HandleFunc("GET /admin-api/events/orders/summary", s.staffRequest(s.eventAdminOrderSummary, false))
-	mux.HandleFunc("GET /admin-api/events/orders/wallets", s.staffRequest(s.eventAdminOrderWallets, false))
-	mux.HandleFunc("GET /admin-api/events/orders/platform-pnl", s.staffRequest(s.eventAdminPlatformPnL, false))
-	mux.HandleFunc("POST /admin-api/events/rules", s.staffRequest(s.eventPublish, true))
-	mux.HandleFunc("GET /admin-api/events/risk/settings", s.staffRequest(s.eventRiskSettings, false))
-	mux.HandleFunc("POST /admin-api/events/risk/settings", s.staffRequest(s.eventSaveRiskSettings, true))
-	mux.HandleFunc("GET /admin-api/events/risk/flags", s.staffRequest(s.eventRiskFlags, false))
-	mux.HandleFunc("POST /admin-api/events/risk/flags/{id}/release", s.staffRequest(s.eventReleaseRisk, true))
+func realEventRequest(r *http.Request) bool {
+	return strings.HasPrefix(r.URL.Path, "/v1/real-events/") || strings.HasPrefix(r.URL.Path, "/admin-api/real-events/")
+}
+
+func (s *Server) eventEngine(r *http.Request) *events.Service {
+	if realEventRequest(r) {
+		return s.realEvents.Engine
+	}
+	return s.events
+}
+
+func eventAudit(r *http.Request, ctx context.Context, tx *sql.Tx, subject, action, resource string) error {
+	if realEventRequest(r) {
+		return events.CashAudit(ctx, tx, subject, action, resource)
+	}
+	return audit(ctx, tx, subject, action, resource, "")
+}
+
+func (s *Server) registerEvents(mux *http.ServeMux, name string) {
+	mux.HandleFunc("GET /v1/"+name+"/markets", s.tradeRequest(s.eventMarkets, false))
+	mux.HandleFunc("GET /v1/"+name+"/chart", s.tradeRequest(s.eventChart, false))
+	mux.HandleFunc("GET /v1/"+name+"/account", s.eventWallet(s.eventAccount, false))
+	mux.HandleFunc("GET /v1/"+name+"/account/summary", s.eventWallet(s.eventAccountSummary, false))
+	mux.HandleFunc("GET /v1/"+name+"/ledger", s.eventWallet(s.eventLedger, false))
+	mux.HandleFunc("GET /v1/"+name+"/orders", s.eventWallet(s.eventOrders, false))
+	if name == "events" {
+		mux.HandleFunc("POST /v1/events/demo-credit", s.eventWallet(s.eventCredit, true))
+	}
+	mux.HandleFunc("POST /v1/"+name+"/transfers", s.eventWallet(s.eventTransfer, true))
+	mux.HandleFunc("POST /v1/"+name+"/orders", s.eventWallet(s.eventOrder, true))
+	mux.HandleFunc("GET /admin-api/"+name+"/state", s.staffRequest(s.eventAdmin, false))
+	mux.HandleFunc("GET /admin-api/"+name+"/orders", s.staffRequest(s.eventAdminOrders, false))
+	mux.HandleFunc("GET /admin-api/"+name+"/orders/summary", s.staffRequest(s.eventAdminOrderSummary, false))
+	mux.HandleFunc("GET /admin-api/"+name+"/orders/wallets", s.staffRequest(s.eventAdminOrderWallets, false))
+	mux.HandleFunc("GET /admin-api/"+name+"/orders/platform-pnl", s.staffRequest(s.eventAdminPlatformPnL, false))
+	mux.HandleFunc("POST /admin-api/"+name+"/rules", s.staffRequest(s.eventPublish, true))
+	mux.HandleFunc("GET /admin-api/"+name+"/risk/settings", s.staffRequest(s.eventRiskSettings, false))
+	mux.HandleFunc("POST /admin-api/"+name+"/risk/settings", s.staffRequest(s.eventSaveRiskSettings, true))
+	mux.HandleFunc("GET /admin-api/"+name+"/risk/flags", s.staffRequest(s.eventRiskFlags, false))
+	mux.HandleFunc("POST /admin-api/"+name+"/risk/flags/{id}/release", s.staffRequest(s.eventReleaseRisk, true))
 }
 
 func (s *Server) eventWallet(handler func(http.ResponseWriter, *http.Request, int64), mutation bool) http.HandlerFunc {
@@ -46,9 +73,19 @@ func (s *Server) eventWallet(handler func(http.ResponseWriter, *http.Request, in
 			fail(w, http.StatusConflict, "event_wallet_changed")
 			return
 		}
-		ownerID, err := s.events.WalletID(r.Context(), user.Address, user.ID)
+		var ownerID int64
+		var err error
+		if realEventRequest(r) {
+			if user.Mode != s.realEvents.Network() {
+				fail(w, http.StatusForbidden, "event_cash_wrong_network")
+				return
+			}
+			ownerID, err = s.realEvents.WalletID(r.Context(), user.Address)
+		} else {
+			ownerID, err = s.events.WalletID(r.Context(), user.Address, user.ID)
+		}
 		if err != nil {
-			s.serverError(w, "load event wallet", err)
+			s.eventReply(w, nil, err)
 			return
 		}
 		handler(w, r, ownerID)
@@ -68,7 +105,16 @@ func (s *Server) eventReply(w http.ResponseWriter, result any, err error) {
 }
 
 func (s *Server) eventMarkets(w http.ResponseWriter, r *http.Request) {
-	result, err := s.events.Markets(r.Context())
+	result, err := s.eventEngine(r).Markets(r.Context())
+	if err == nil && realEventRequest(r) {
+		health, healthErr := s.realEvents.Health(r.Context())
+		s.eventReply(w, struct {
+			events.MarketState
+			CashNetwork string `json:"cashNetwork"`
+			CashReady   bool   `json:"cashReady"`
+		}{result, s.realEvents.Network(), health.Healthy}, healthErr)
+		return
+	}
 	s.eventReply(w, result, err)
 }
 
@@ -95,17 +141,17 @@ func (s *Server) eventChart(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	bars, err := s.events.Chart(r.Context(), query.Get("symbol"), seconds, until, limit)
+	bars, err := s.eventEngine(r).Chart(r.Context(), query.Get("symbol"), seconds, until, limit)
 	s.eventReply(w, bars, err)
 }
 
 func (s *Server) eventAccount(w http.ResponseWriter, r *http.Request, user int64) {
-	result, err := s.events.Account(r.Context(), user)
+	result, err := s.eventEngine(r).Account(r.Context(), user)
 	s.eventReply(w, result, err)
 }
 
 func (s *Server) eventAccountSummary(w http.ResponseWriter, r *http.Request, user int64) {
-	result, err := s.events.WalletOrderTotals(r.Context(), user)
+	result, err := s.eventEngine(r).WalletOrderTotals(r.Context(), user)
 	s.eventReply(w, result, err)
 }
 
@@ -124,7 +170,7 @@ func eventCursor(w http.ResponseWriter, r *http.Request) (int64, bool) {
 
 func (s *Server) eventLedger(w http.ResponseWriter, r *http.Request, user int64) {
 	if before, ok := eventCursor(w, r); ok {
-		result, err := s.events.Ledger(r.Context(), user, before)
+		result, err := s.eventEngine(r).Ledger(r.Context(), user, before)
 		s.eventReply(w, result, err)
 	}
 }
@@ -135,7 +181,7 @@ func (s *Server) eventOrders(w http.ResponseWriter, r *http.Request, user int64)
 		return
 	}
 	if before, ok := eventCursor(w, r); ok {
-		result, err := s.events.Orders(r.Context(), user, before, "", status)
+		result, err := s.eventEngine(r).Orders(r.Context(), user, before, "", status)
 		s.eventReply(w, result, err)
 	}
 }
@@ -153,7 +199,7 @@ func (s *Server) eventCredit(w http.ResponseWriter, r *http.Request, user int64)
 	if !readJSON(w, r, &struct{}{}) {
 		return
 	}
-	result, err := s.events.Credit(r.Context(), user, r.Header.Get("Idempotency-Key"))
+	result, err := s.eventEngine(r).Credit(r.Context(), user, r.Header.Get("Idempotency-Key"))
 	s.eventReply(w, result, err)
 }
 
@@ -163,7 +209,7 @@ func (s *Server) eventTransfer(w http.ResponseWriter, r *http.Request, user int6
 		Amount    string `json:"amount"`
 	}
 	if readJSON(w, r, &request) {
-		result, err := s.events.Transfer(r.Context(), user, r.Header.Get("Idempotency-Key"), request.Direction, request.Amount)
+		result, err := s.eventEngine(r).Transfer(r.Context(), user, r.Header.Get("Idempotency-Key"), request.Direction, request.Amount)
 		s.eventReply(w, result, err)
 	}
 }
@@ -171,13 +217,13 @@ func (s *Server) eventTransfer(w http.ResponseWriter, r *http.Request, user int6
 func (s *Server) eventOrder(w http.ResponseWriter, r *http.Request, user int64) {
 	var request events.Intent
 	if readJSON(w, r, &request) {
-		result, err := s.events.Order(r.Context(), user, r.Header.Get("Idempotency-Key"), request)
+		result, err := s.eventEngine(r).Order(r.Context(), user, r.Header.Get("Idempotency-Key"), request)
 		s.eventReply(w, result, err)
 	}
 }
 
 func (s *Server) eventAdmin(w http.ResponseWriter, r *http.Request, _ Staff) {
-	result, err := s.events.Admin(r.Context())
+	result, err := s.eventEngine(r).Admin(r.Context())
 	s.eventReply(w, result, err)
 }
 
@@ -240,14 +286,14 @@ func (s *Server) eventAdminOrders(w http.ResponseWriter, r *http.Request, _ Staf
 		return
 	}
 	if before, ok := eventCursor(w, r); ok {
-		result, err := s.events.FilteredOrders(r.Context(), 0, before, filter)
+		result, err := s.eventEngine(r).FilteredOrders(r.Context(), 0, before, filter)
 		s.eventReply(w, result, err)
 	}
 }
 
 func (s *Server) eventAdminOrderSummary(w http.ResponseWriter, r *http.Request, _ Staff) {
 	if filter, ok := eventAdminOrderFilter(w, r); ok {
-		result, err := s.events.OrderSummary(r.Context(), filter)
+		result, err := s.eventEngine(r).OrderSummary(r.Context(), filter)
 		s.eventReply(w, result, err)
 	}
 }
@@ -262,12 +308,12 @@ func (s *Server) eventAdminOrderWallets(w http.ResponseWriter, r *http.Request, 
 		fail(w, http.StatusBadRequest, "invalid_pagination")
 		return
 	}
-	result, err := s.events.OrderWalletTotals(r.Context(), filter, after)
+	result, err := s.eventEngine(r).OrderWalletTotals(r.Context(), filter, after)
 	s.eventReply(w, result, err)
 }
 
 func (s *Server) eventAdminPlatformPnL(w http.ResponseWriter, r *http.Request, _ Staff) {
-	result, err := s.events.PlatformPnL(r.Context(), time.Now().In(eventReportZone))
+	result, err := s.eventEngine(r).PlatformPnL(r.Context(), time.Now().In(eventReportZone))
 	s.eventReply(w, result, err)
 }
 
@@ -283,8 +329,8 @@ func (s *Server) eventPublish(w http.ResponseWriter, r *http.Request, staff Staf
 	if !readJSON(w, r, &request) {
 		return
 	}
-	result, err := s.events.Publish(r.Context(), request.BaseRevision, request.Rules, func(ctx context.Context, tx *sql.Tx, revision int64) error {
-		return audit(ctx, tx, staff.Subject, "publish_event_rules", "events/"+strconv.FormatInt(revision, 10), "")
+	result, err := s.eventEngine(r).Publish(r.Context(), request.BaseRevision, request.Rules, func(ctx context.Context, tx *sql.Tx, revision int64) error {
+		return eventAudit(r, ctx, tx, staff.Subject, "publish_event_rules", "events/"+strconv.FormatInt(revision, 10))
 	})
 	s.eventReply(w, result, err)
 }

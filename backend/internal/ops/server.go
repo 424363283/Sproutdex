@@ -35,6 +35,7 @@ type Server struct {
 	notices       noticeHub
 	log           *slog.Logger
 	events        *events.Service
+	realEvents    *events.Cash
 }
 
 type Config struct {
@@ -46,6 +47,7 @@ type Config struct {
 	StaffAuthKey      string
 	Logger            *slog.Logger
 	EventsSimulation  bool
+	RealEvents        *events.Cash
 }
 
 func New(ctx context.Context, db *sql.DB, cfg Config) (*Server, error) {
@@ -73,7 +75,7 @@ func New(ctx context.Context, db *sql.DB, cfg Config) (*Server, error) {
 		return nil, err
 	}
 	server := &Server{db: db, tradeOrigin: trade, adminOrigin: admin, internalToken: cfg.InternalToken,
-		oidc: client, localAuth: localAuth, log: logger, notices: noticeHub{clients: make(map[*noticeSubscription]struct{})}}
+		realEvents: cfg.RealEvents, oidc: client, localAuth: localAuth, log: logger, notices: noticeHub{clients: make(map[*noticeSubscription]struct{})}}
 	if cfg.EventsSimulation {
 		server.events = events.New(db)
 	}
@@ -88,6 +90,13 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(1919202868)"); err != nil {
 		return err
+	}
+	var cash bool
+	if err := tx.QueryRowContext(ctx, "SELECT to_regclass('event_custody') IS NOT NULL").Scan(&cash); err != nil {
+		return err
+	}
+	if cash {
+		return errors.New("ops cannot migrate the event custody schema")
 	}
 	if _, err := tx.ExecContext(ctx, schema); err != nil {
 		return err
@@ -169,7 +178,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /admin-api/inbox", s.staffRequest(s.listSentMessages, false))
 	mux.HandleFunc("POST /admin-api/inbox", s.staffRequest(s.sendInboxMessage, true))
 	if s.events != nil {
-		s.registerEvents(mux)
+		s.registerEvents(mux, "events")
+	}
+	if s.realEvents != nil {
+		s.registerEvents(mux, "real-events")
+		s.registerEventCash(mux)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

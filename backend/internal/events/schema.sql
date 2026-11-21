@@ -149,12 +149,4 @@ CREATE OR REPLACE TRIGGER event_journals_append_only BEFORE UPDATE OR DELETE ON 
 CREATE OR REPLACE TRIGGER event_postings_append_only BEFORE UPDATE OR DELETE ON event_postings
     FOR EACH ROW EXECUTE FUNCTION event_ledger_append_only();
 
-INSERT INTO event_accounts(account) VALUES ('issuance'), ('reserve'), ('reserved') ON CONFLICT DO NOTHING;
-WITH seed AS (
-    INSERT INTO event_journals(kind) VALUES ('seed') ON CONFLICT DO NOTHING RETURNING id
-), issued AS (
-    INSERT INTO event_postings(journal_id, debit, credit, amount)
-    SELECT id, 'issuance', 'reserve', 100000000000 FROM seed RETURNING amount
-)
-UPDATE event_accounts SET balance = balance + CASE account WHEN 'reserve' THEN issued.amount ELSE -issued.amount END
-FROM issued WHERE account IN ('issuance', 'reserve');
+INSERT INTO event_accounts(account) VALUES ('reserve'), ('reserved') ON CONFLICT DO NOTHING;

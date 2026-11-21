@@ -22,6 +22,7 @@ const proxy = {
   '/v1/announcements': { target: ops },
   '/v1/inbox': { target: ops },
   '/v1/events': { target: ops },
+  '/v1/real-events': { target: ops },
   '/v1': { target: gateway, ws: true },
   '/healthz': { target: gateway },
 };

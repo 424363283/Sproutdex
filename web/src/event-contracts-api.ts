@@ -33,7 +33,10 @@ export function eventAssetEnabled(policy: EventPolicy, symbol: EventSymbol) {
 }
 export type EventQuote = { id: string; price: string; observedAt: string };
 export type EventBar = { time: string; open: string; high: string; low: string; close: string };
+export type EventNamespace = "events" | "real-events";
 export type EventMarkets = EventPolicy & {
+  cashNetwork?: "mainnet" | "testnet";
+  cashReady?: boolean;
   assets?: EventAsset[];
   source: string;
   serverTime: string;
@@ -76,13 +79,13 @@ export type EventLedger = {
 export type EventPage<T> = { items: T[]; nextCursor?: string };
 export type EventHistoryView = 'open' | 'closed' | 'ledger';
 export type EventHistoryItems = { kind: 'orders'; data: EventPage<EventOrder> } | { kind: 'ledger'; data: EventPage<EventLedger> };
-export type EventAction = { key: string; path: '/demo-credit' | '/transfers' | '/orders'; body: object };
+export type EventAction = { key: string; path: '/demo-credit' | '/transfers' | '/orders' | '/cash/deposit' | '/cash/withdrawal'; body: object };
 
-export async function readEventHistory(view: EventHistoryView, cursor: string, owner: string, signal: AbortSignal): Promise<EventHistoryItems> {
+export async function readEventHistory(view: EventHistoryView, cursor: string, owner: string, signal: AbortSignal, namespace?: EventNamespace): Promise<EventHistoryItems> {
   const query = new URLSearchParams(cursor ? { cursor } : {});
-  if (view === 'ledger') return { kind: 'ledger', data: await eventRequest<EventPage<EventLedger>>('/ledger?' + query, { owner, signal }) };
+  if (view === 'ledger') return { kind: 'ledger', data: await eventRequest<EventPage<EventLedger>>('/ledger?' + query, { owner, signal, namespace }) };
   query.set('status', view);
-  return { kind: 'orders', data: await eventRequest<EventPage<EventOrder>>('/orders?' + query, { owner, signal }) };
+  return { kind: 'orders', data: await eventRequest<EventPage<EventOrder>>('/orders?' + query, { owner, signal, namespace }) };
 }
 
 export function eventCountdown(expiresAt: string, now: number) {
@@ -90,14 +93,14 @@ export function eventCountdown(expiresAt: string, now: number) {
   return seconds > 0 ? String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0') : '等待结算';
 }
 
-export async function fetchEventPositions(owner: string, signal: AbortSignal) {
+export async function fetchEventPositions(owner: string, signal: AbortSignal, namespace?: EventNamespace) {
   const orders: EventOrder[] = [];
   const seen = new Set<string>();
   let cursor: string | undefined;
   do {
     const query = new URLSearchParams({ status: 'open' });
     if (cursor) query.set('cursor', cursor);
-    const page = await eventRequest<EventPage<EventOrder>>('/orders?' + query, { owner, signal });
+    const page = await eventRequest<EventPage<EventOrder>>('/orders?' + query, { owner, signal, namespace });
     orders.push(...page.items);
     cursor = page.nextCursor;
     if (cursor) {
@@ -142,8 +145,11 @@ const errorMessages: Record<string, string> = {
   event_symbol_order_limit: '已达该币种的未结算订单总上限。',
   event_duration_order_limit: '已达该币种和期限的未结算订单上限。',
   event_order_amount_out_of_range: '请输入单笔金额范围内的数值。',
-  event_insufficient_balance: '可用模拟余额不足。',
-  event_insufficient_reserve: '平台的模拟赔付储备不足，暂不接受此笔订单。',
+  event_insufficient_balance: '可用余额不足。',
+  event_insufficient_reserve: '平台赔付储备不足，暂不接受此笔订单。',
+  event_cash_reconciliation_paused: '托管余额正在对账，暂不可执行此操作。',
+  event_cash_limit: '金额超过资金限额。',
+  event_cash_wrong_network: '当前钱包会话与事件合约资金网络不同。',
   event_already_credited: '该钱包已经领取过模拟资金。',
   event_wallet_changed: '钱包会话已变化，请重新验证当前钱包。',
   wallet_session_required: '请重新验证钱包。',
@@ -162,7 +168,7 @@ export function eventErrorText(error: unknown) {
   return error instanceof EventRequestError ? error.message : '网络暂不可用，请稍后重试。';
 }
 
-export async function eventRequest<T>(path: string, options: { signal?: AbortSignal; owner?: string; action?: EventAction } = {}) {
+export async function eventRequest<T>(path: string, options: { signal?: AbortSignal; owner?: string; action?: EventAction; namespace?: EventNamespace } = {}) {
   const timeout = AbortSignal.timeout(8000);
   const headers = new Headers();
   if (options.owner) headers.set('X-Sprout-Wallet', options.owner);
@@ -170,7 +176,7 @@ export async function eventRequest<T>(path: string, options: { signal?: AbortSig
     headers.set('Content-Type', 'application/json');
     headers.set('Idempotency-Key', options.action.key);
   }
-  const response = await fetch('/v1/events' + path, {
+  const response = await fetch('/v1/' + (options.namespace ?? 'events') + path, {
     credentials: 'same-origin', cache: 'no-store', headers,
     signal: options.signal ? AbortSignal.any([timeout, options.signal]) : timeout,
     ...(options.action ? { method: 'POST', body: JSON.stringify(options.action.body) } : {}),

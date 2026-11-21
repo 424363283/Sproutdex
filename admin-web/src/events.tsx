@@ -27,7 +27,8 @@ function editableRules(policy: EventPolicy, assets: EventAsset[]): Draft {
   return { revision: policy.revision, enabled: policy.enabled, maxOpenBySymbol, enabledBySymbol, markets };
 }
 
-export default function EventsPage({ staff }: { staff: Staff }) {
+export default function EventsPage({ staff, namespace = 'events' }: { staff: Staff; namespace?: 'events' | 'real-events' }) {
+  const unit = namespace === 'events' ? '模拟 USDC' : staff.eventsCashNetwork === 'testnet' ? '测试 USDC' : '实盘 USDC';
   const [state, setState] = useState<State>();
   const [draft, setDraft] = useState<Draft>();
   const [symbol, setSymbol] = useState<EventSymbol>('BTC');
@@ -41,7 +42,7 @@ export default function EventsPage({ staff }: { staff: Staff }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    void readEventState<State>(controller.signal).then(value => {
+    void readEventState<State>(controller.signal, namespace).then(value => {
       if (!controller.signal.aborted) {
         setState(value);
         setDraft(editableRules(value, value.assets ?? legacyEventAssets));
@@ -49,7 +50,7 @@ export default function EventsPage({ staff }: { staff: Staff }) {
       }
     }).catch(problem => { if (!controller.signal.aborted) setError(errorText(problem)); });
     return () => controller.abort();
-  }, [refresh]);
+  }, [refresh, namespace]);
 
   function patchMarket(market: EventMarket, patch: Partial<EventMarket>) {
     setDraft(previous => previous && {
@@ -64,7 +65,7 @@ export default function EventsPage({ staff }: { staff: Staff }) {
     setError(undefined);
     setSaved(undefined);
     try {
-      const result = await submit<EventPolicy>('/events/rules', staff.csrfToken, {
+      const result = await submit<EventPolicy>('/' + namespace + '/rules', staff.csrfToken, {
         baseRevision: draft.revision, enabled: draft.enabled, maxOpenBySymbol: draft.maxOpenBySymbol,
         enabledBySymbol: draft.enabledBySymbol, markets: draft.markets,
       });
@@ -81,8 +82,8 @@ export default function EventsPage({ staff }: { staff: Staff }) {
   return <>
     <div className="funding-summary">
       <dl>
-        <div><dt>可用赔付储备</dt><dd className="amount">{state?.reserve ?? '—'} <small>模拟 USDC</small></dd></div>
-        <div><dt>预留赔付</dt><dd className="amount">{state?.reserved ?? '—'} <small>模拟 USDC</small></dd></div>
+        <div><dt>可用赔付储备</dt><dd className="amount">{state?.reserve ?? '—'} <small>{unit}</small></dd></div>
+        <div><dt>预留赔付</dt><dd className="amount">{state?.reserved ?? '—'} <small>{unit}</small></dd></div>
         <div><dt>未结算订单</dt><dd className="amount">{state?.open ?? '—'}</dd></div>
       </dl>
     </div>
@@ -90,7 +91,7 @@ export default function EventsPage({ staff }: { staff: Staff }) {
     <section className="data-card event-rules-card" aria-label="事件合约规则">
       <Toolbar refresh={() => setRefresh(value => value + 1)} loading={publishing} actions={canPublish &&
         <Button type="primary" loading={publishing} disabled={!draft} onClick={() => void publish()}>发布规则</Button>}>
-        <Tag color="blue">模拟 USDC</Tag>
+        <Tag color="blue">{unit}</Tag>
         <span>规则版本 {draft?.revision ?? '—'}</span>
         {draft && <>
           <label>开放新单 <Switch aria-label="开放新单" checked={draft.enabled} disabled={!canPublish || publishing}

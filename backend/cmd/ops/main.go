@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"vector-perps/backend/internal/events"
 	"vector-perps/backend/internal/funding"
 	"vector-perps/backend/internal/ops"
 )
@@ -102,6 +103,30 @@ func run(ctx context.Context) error {
 			invitation.ExpiresAt.Local().Format(time.RFC3339), strings.TrimRight(config.AdminOrigin, "/"), invitation.Token)
 		return nil
 	}
+	if raw := os.Getenv("SPROUT_REAL_EVENTS"); raw != "" && raw != "false" {
+		if raw != "true" {
+			return errors.New("SPROUT_REAL_EVENTS must be true or false")
+		}
+		schema := os.Getenv("SPROUT_REAL_EVENTS_DATABASE_SCHEMA")
+		if schema == "" || strings.EqualFold(schema, os.Getenv("SPROUT_OPS_DATABASE_SCHEMA")) || strings.EqualFold(schema, "public") {
+			return errors.New("SPROUT_REAL_EVENTS_DATABASE_SCHEMA must be a distinct, explicitly provisioned PostgreSQL schema")
+		}
+		custodyDB, err := openOpsDatabase(dsn, schema)
+		if err != nil {
+			return err
+		}
+		defer custodyDB.Close()
+		custodyDB.SetMaxOpenConns(8)
+		custodyDB.SetMaxIdleConns(4)
+		config.RealEvents, err = events.OpenCash(startup, custodyDB, events.CashConfig{
+			Network: os.Getenv("SPROUT_REAL_EVENTS_NETWORK"), Address: os.Getenv("SPROUT_REAL_EVENTS_CUSTODY"),
+			Treasury: os.Getenv("SPROUT_REAL_EVENTS_TREASURY"), Token: os.Getenv("SPROUT_REAL_EVENTS_TOKEN"),
+			MaxTransfer: os.Getenv("SPROUT_REAL_EVENTS_MAX_TRANSFER"), MaxCustody: os.Getenv("SPROUT_REAL_EVENTS_MAX_CUSTODY"),
+		})
+		if err != nil {
+			return err
+		}
+	}
 	s, err := ops.New(startup, db, config)
 	if err != nil {
 		return err
@@ -114,7 +139,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	go s.RunNotices(ctx, listenerDSN)
-	if config.EventsSimulation && os.Getenv("SPROUT_RENDER_ROLE") != "admin" {
+	if (config.EventsSimulation || config.RealEvents != nil) && os.Getenv("SPROUT_RENDER_ROLE") != "admin" {
 		go s.RunEvents(ctx)
 	}
 

@@ -13,8 +13,10 @@ const tabs = [
   { key: 'closed', label: '历史订单', empty: '暂无历史订单', icon: FileClock },
   { key: 'ledger', label: '资金流水', empty: '暂无资金流水', icon: Wallet },
 ] as const;
-const ledgerKinds: Record<string, string> = { credit: '模拟充值', to_event: '转入事件账户', to_funding: '划回资金账户', order: '下单冻结', settlement: '订单结算' };
-const accounts: Record<string, string> = { funding: '平台资金', event: '事件可用', frozen: '冻结本金', issuance: '模拟发放', reserve: '平台储备', reserved: '预留赔付' };
+const ledgerKinds: Record<string, string> = { credit: '模拟充值', to_event: '转入事件账户', to_funding: '划回资金账户', order: '下单冻结', settlement: '订单结算',
+  cash_deposit: 'HyperCore 充值', cash_withdrawal: '提现冻结', cash_payment: '提现到账', cash_release: '提现退回',
+};
+const accounts: Record<string, string> = { funding: '平台资金', event: '事件可用', frozen: '冻结本金', issuance: '模拟发放', chain_clearing: 'HyperCore 托管', withdrawing: '待提现', reserve: '平台储备', reserved: '预留赔付' };
 const dates = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'medium', timeStyle: 'medium' });
 const times = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', timeStyle: 'medium' });
 const shortDates = new Intl.DateTimeFormat('zh-CN', {

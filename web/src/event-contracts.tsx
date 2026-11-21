@@ -17,8 +17,9 @@ import { useEventWalletSession, verifyEventWallet, walletNeedsVerification } fro
 import {
   EventRequestError, eventAssetEnabled, eventAssetLabel, eventErrorText, eventProfitBps, eventRateRanges, eventRateText, eventRequest, fetchEventPositions,
   legacyEventAssets, readEventHistory, type EventAccount, type EventAction, type EventHistoryItems, type EventHistoryView,
-  type EventMarket, type EventMarkets, type EventOrder, type EventSymbol,
+  type EventMarket, type EventMarkets, type EventNamespace, type EventOrder, type EventSymbol,
 } from './event-contracts-api';
+import { EventCashFunding } from './event-cash-funding';
 import './event-contracts.css';
 
 const amounts = /^[0-9]{1,7}(\.[0-9]{1,6})?$/;
@@ -32,29 +33,35 @@ const mobileViews = [
 ] as const;
 const walletNotice = 'events-wallet';
 
-type Props = { mobile?: boolean; mode: LiveMode; owner?: Address; getProvider: FundingProvider; onConnect: () => void };
+type Props = { mobile?: boolean; mode: LiveMode; owner?: Address; getProvider: FundingProvider; onConnect: () => void; namespace?: EventNamespace; switchNamespace?: (value: EventNamespace) => void };
 
-function pendingKey(owner: Address) { return 'sprout:event-request:' + owner; }
+function pendingKey(owner: Address, namespace: EventNamespace, mode: LiveMode) {
+  return namespace === 'events' ? 'sprout:event-request:' + owner : 'sprout:real-event-request:' + mode + ':' + owner.toLowerCase();
+}
 
-function restoreAction(owner?: Address): EventAction | undefined {
+function restoreAction(namespace: EventNamespace, mode: LiveMode, owner?: Address): EventAction | undefined {
   if (!owner) return;
   try {
-    const raw = sessionStorage.getItem(pendingKey(owner));
+    const raw = sessionStorage.getItem(pendingKey(owner, namespace, mode));
     const action = raw ? JSON.parse(raw) as EventAction : undefined;
     if (action && ['/demo-credit', '/transfers', '/orders'].includes(action.path) &&
         typeof action.key === 'string' && action.body && typeof action.body === 'object') return action;
   } catch { /* Private browsing can disable storage. */ }
 }
 
-function saveAction(owner: Address, action?: EventAction) {
+function saveAction(owner: Address, namespace: EventNamespace, mode: LiveMode, action?: EventAction) {
   try {
-    if (action) sessionStorage.setItem(pendingKey(owner), JSON.stringify(action));
-    else sessionStorage.removeItem(pendingKey(owner));
+    if (action) sessionStorage.setItem(pendingKey(owner, namespace, mode), JSON.stringify(action));
+    else sessionStorage.removeItem(pendingKey(owner, namespace, mode));
   } catch { /* The current page retains the request. */ }
 }
 
-export default function EventContracts({ mobile, mode, owner, getProvider, onConnect }: Props) {
+export default function EventContracts({ mobile, mode, owner, getProvider, onConnect, namespace = 'events', switchNamespace }: Props) {
   const [notify, notificationHolder] = notification.useNotification({ placement: 'topRight', top: 66, duration: 5, maxCount: 3 });
+  const cash = namespace === 'real-events';
+  const cashLabel = mode === 'testnet' ? '测试资金' : '实盘资金';
+  const fundingLabel = cash ? cashLabel : '模拟资金';
+  const unitLabel = cash ? (mode === 'testnet' ? '测试 USDC' : 'USDC') : '模拟 USDC';
   const [markets, setMarkets] = useState<EventMarkets>();
   const [marketError, setMarketError] = useState<string>();
   const [clockOffset, setClockOffset] = useState(0);
@@ -82,7 +89,7 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
   const [accountError, setAccountError] = useState<string>();
   const [historyError, setHistoryError] = useState<string>();
   const [revision, setRevision] = useState(0);
-  const pending = useRef(restoreAction(owner));
+  const pending = useRef(restoreAction(namespace, mode, owner));
   const [retry, setRetry] = useState(Boolean(pending.current));
   const lock = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -120,7 +127,7 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
   useEffect(() => pollWhenVisible(async signal => {
     const start = Date.now();
     try {
-      const data = await eventRequest<EventMarkets>('/markets', { signal });
+      const data = await eventRequest<EventMarkets>('/markets', { signal, namespace });
       if (!signal.aborted) {
         setMarkets(data);
         setClockOffset(Date.parse(data.serverTime) - (start + Date.now()) / 2);
@@ -131,14 +138,14 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
       if (!signal.aborted) setMarketError(error instanceof EventRequestError && error.status === 404 ? '事件合约尚未开放。' : eventErrorText(error));
       return 5000;
     }
-  }), [revision]);
+  }), [revision, namespace]);
 
   useEffect(() => {
     if (!verified || !owner) return;
     return pollWhenVisible(async signal => {
       try {
         const [wallet, orders] = await Promise.all([
-          eventRequest<EventAccount>('/account', { signal, owner }), fetchEventPositions(owner, signal),
+          eventRequest<EventAccount>('/account', { signal, owner, namespace }), fetchEventPositions(owner, signal, namespace),
         ]);
         if (!signal.aborted) {
           setAccount(wallet);
@@ -154,13 +161,13 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
         return 5000;
       }
     });
-  }, [owner, verified, revision]);
+  }, [owner, verified, revision, namespace]);
 
   useEffect(() => {
     if (!verified || !owner || view === 'open' || (mobile && mobileView !== 'history')) return;
     return pollWhenVisible(async signal => {
       try {
-        const history = await readEventHistory(view, cursor, owner, signal);
+        const history = await readEventHistory(view, cursor, owner, signal, namespace);
         if (!signal.aborted) {
           setHistoryItems(history);
           setHistoryError(undefined);
@@ -173,7 +180,7 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
       }
       return 5000;
     });
-  }, [owner, verified, view, cursor, revision, mobile, mobileView]);
+  }, [owner, verified, view, cursor, revision, mobile, mobileView, namespace]);
 
   const readError = marketError ?? (verified ? accountError ?? historyError : undefined);
   useEffect(() => {
@@ -203,10 +210,10 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
     setBusy(true);
     notify.destroy(requestNotice);
     pending.current = action;
-    saveAction(owner, action);
+    saveAction(owner, namespace, mode, action);
     try {
-      const result = await eventRequest<{ journalId: string; orderId?: string }>(action.path, { owner, action });
-      saveAction(owner);
+      const result = await eventRequest<{ journalId: string; orderId?: string }>(action.path, { owner, action, namespace });
+      saveAction(owner, namespace, mode);
       pending.current = undefined;
       setRetry(false);
       if (result.orderId) {
@@ -223,7 +230,7 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
       const unknown = !(error instanceof EventRequestError) || error.status >= 500 || auth;
       if (auth) setVerified(false);
       if (!unknown) {
-        saveAction(owner);
+        saveAction(owner, namespace, mode);
         pending.current = undefined;
       }
       setRetry(unknown);
@@ -296,7 +303,7 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
   const slots = totalLimit !== undefined && totalOpen !== undefined
     ? Math.max(0, Math.min(totalLimit - totalOpen, durationSlots)) : undefined;
   const blocked = !verified || busy || retry;
-  const acceptsOrders = Boolean(markets?.enabled && market?.enabled);
+  const acceptsOrders = Boolean(markets?.enabled && market?.enabled && (!cash || markets.cashReady));
   const stakeFitsBalance = Boolean(balances && stakeValue?.lte(balances.event));
   const orderPaused = balances?.orderPaused === true;
   const canPlace = !blocked && !orderPaused && Boolean(acceptsOrders && validStake && slots && stakeFitsBalance);
@@ -308,6 +315,7 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
   if (!canPlace && !blocked) {
     if (orderPaused) confirmLabel = '风控暂停开单';
     else if (!markets || !balances || (acceptsOrders && slots === undefined)) confirmLabel = readError ? '下单信息暂不可用' : '正在读取下单信息';
+    else if (cash && !markets.cashReady) confirmLabel = '资金对账中';
     else if (!acceptsOrders) confirmLabel = '暂停接单';
     else if (slots === 0) confirmLabel = '已达持仓上限';
     else if (!validStake) confirmLabel = stake ? '本金须符合单笔限额' : '输入本金后下单';
@@ -359,13 +367,13 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
     })} value={direction} onChange={setDirection} />;
   const confirmOrder = needsFunding ? <Button block className="events-funding-entry" icon={<Wallet size={15} />} loading={busy}
     onClick={() => { setTransferDirection('to_event'); setFundingOpen(true); }}>
-    补充模拟资金
+    {cash ? '补充事件资金' : '补充模拟资金'}
   </Button> : <Button htmlType="submit" block type="primary" className={'action-primary submit' + (verified && direction === 'up' ? ' submit-buy' : '')}
     icon={!verified && <Wallet size={15} />} disabled={verified && !retry && !canPlace} loading={signing || busy}>
     {!owner ? '连接钱包' : !verified ? '签名验证钱包' : retry ? '重试同一请求' : confirmLabel}
   </Button>;
 
-  const chart = <EventChart symbol={symbol} enabled={Boolean(markets)} unavailable={Boolean(markets && !hasActiveSymbol)} active={!mobile || mobileView === 'quote'}
+  const chart = <EventChart namespace={namespace} symbol={symbol} enabled={Boolean(markets)} unavailable={Boolean(markets && !hasActiveSymbol)} active={!mobile || mobileView === 'quote'}
     positions={openPositions ?? noPositions} now={now}
     marker={focusedOrder?.symbol === symbol ? focusedOrder : undefined} onClearMarker={() => setChartOrder(undefined)} />;
   const orderForm = <section className={mobile ? 'phone-event-order' : 'panel order-panel'} aria-label="事件合约下单">
@@ -393,7 +401,7 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
         {!mobile && directionControl}
         <div className="events-ticket-section">
           <dl className="ticket-balances">
-            <div><dt>模拟可用余额</dt><dd className={needsFunding ? 'events-balance-low' : undefined}>
+            <div><dt>{cash ? '事件可用余额' : '模拟可用余额'}</dt><dd className={needsFunding ? 'events-balance-low' : undefined}>
               {assetText(balances?.event)} <small>USDC</small>
             </dd></div>
             <div><dt>单笔金额</dt><dd>{market ? assetText(market.minAmount) + '–' + assetText(market.maxAmount) : '—'} <small>USDC</small></dd></div>
@@ -427,8 +435,8 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
       </Form>
     </ConfigProvider>
   </section>;
-  const funds = <section className="panel equity-panel events-equity" aria-label="模拟资金">
-    <div className="panel-head"><h2><Wallet size={17} aria-hidden />模拟资金</h2></div>
+  const funds = <section className="panel equity-panel events-equity" aria-label={fundingLabel}>
+    <div className="panel-head"><h2><Wallet size={17} aria-hidden />{fundingLabel}</h2></div>
     <div className="event-equity-summary">
       <dl className="event-equity-available">
         <dt>事件可用余额</dt><dd>{assetText(balances?.event)} <small>USDC</small></dd>
@@ -441,7 +449,7 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
     <div className="equity-actions">
       <Button className="equity-deposit" loading={signing} type={verified && !balances?.credited ? 'primary' : 'default'}
         onClick={() => verified ? setFundingOpen(true) : requestWalletAccess()}>
-        {verified ? balances?.credited ? '资金管理' : '模拟充值与划转' : owner ? '签名验证钱包' : '连接钱包管理资金'}
+        {verified ? (cash || balances?.credited ? '资金管理' : '模拟充值与划转') : owner ? '签名验证钱包' : '连接钱包管理资金'}
       </Button>
     </div>
     <div className="equity-overview">
@@ -461,11 +469,16 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
 
   return <main className={mobile ? 'phone-screen phone-events events-shell' : 'terminal events-shell'}>
     {notificationHolder}
+    {switchNamespace && <div className="events-funds-mode">
+      <Segmented<EventNamespace> size="small" aria-label="事件合约资金模式"
+        options={[{ label: '模拟', value: 'events' }, { label: mode === 'testnet' ? '托管测试' : '实盘', value: 'real-events' }]}
+        value={namespace} onChange={switchNamespace} />
+    </div>}
     {mobile ? <>
       <header className="phone-market-header">
         <div className="phone-event-symbol">
           {marketPicker}
-          <span className="events-mode-tag" title="模拟 USDC · 不可兑换">模拟</span>
+          <span className="events-mode-tag" title={unitLabel}>{cash ? cashLabel : '模拟'}</span>
         </div>
         {oraclePrice}
       </header>
@@ -476,7 +489,7 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
       <div id="phone-event-quote" hidden={mobileView !== 'quote'}>
         {chart}
         {orderForm}
-        <details className="phone-event-funds"><summary>模拟资金与订单额度</summary>{funds}</details>
+        <details className="phone-event-funds"><summary>{fundingLabel}与订单额度</summary>{funds}</details>
       </div>
       <div id="phone-event-history" hidden={mobileView !== 'history'}>{mobileView === 'history' && history}</div>
     </> : <>
@@ -490,7 +503,7 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
               <div><dt>买涨</dt><dd>{market ? eventRateText(eventProfitBps(market, 'up')) : '—'}</dd></div>
               <div><dt>买跌</dt><dd>{market ? eventRateText(eventProfitBps(market, 'down')) : '—'}</dd></div>
             </dl>
-            <span className="events-mode-tag" title="模拟 USDC · 不可兑换">模拟<span className="events-mode-unit">USDC</span></span>
+            <span className="events-mode-tag" title={unitLabel}>{cash ? cashLabel : '模拟'}<span className="events-mode-unit">USDC</span></span>
           </div>
           <Button type="primary" className="events-quick-order" aria-controls="event-order-rail"
             onClick={() => revealTradingSection('event-order-rail')}>下单</Button>
@@ -535,7 +548,7 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
           ]} />
       </div>
     </Modal>}
-    {verified && fundingOpen && <Modal title="模拟资金" open centered width={440} className="events-modal events-funding-modal"
+    {verified && fundingOpen && <Modal title={fundingLabel} open centered width={440} className="events-modal events-funding-modal"
       onCancel={() => setFundingOpen(false)} footer={
         <Button type="primary" size="middle" block loading={busy && pending.current?.path === '/transfers'}
           disabled={blocked || !amounts.test(transferAmount) || Number(transferAmount) <= 0}
@@ -547,11 +560,13 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
           <div><dt>平台资金账户</dt><dd>{assetText(account?.funding)} <small>USDC</small></dd></div>
           <div><dt>事件可用余额</dt><dd>{assetText(account?.event)} <small>USDC</small></dd></div>
         </dl>
+        {cash && owner ? <EventCashFunding owner={owner} mode={mode} getProvider={getProvider} ready={!marketError && markets?.cashReady === true}
+          onChange={() => setRevision(value => value + 1)} onVerify={() => setVerified(false)} /> :
         <Button className="events-funding-credit" size="middle" disabled={blocked || !account || account.credited}
           loading={busy && pending.current?.path === '/demo-credit'} icon={account?.credited ? <Check size={15} /> : <Plus size={15} />}
           onClick={() => start('/demo-credit', {})}>
           {account?.credited ? '模拟充值已领取' : '领取 10,000 模拟 USDC'}
-        </Button>
+        </Button>}
         <div className="events-funding-transfer">
           <div className="events-label">
             <span>划转方向</span>
@@ -563,7 +578,7 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
           <div className="events-label">
             <label htmlFor={transferAmountId}>划转金额</label>
             <Input id={transferAmountId} className="events-funding-amount" size="middle" value={transferAmount}
-              onChange={e => setTransferAmount(e.target.value)} inputMode="decimal" placeholder="输入金额" suffix="模拟 USDC" />
+              onChange={e => setTransferAmount(e.target.value)} inputMode="decimal" placeholder="输入金额" suffix={unitLabel} />
           </div>
         </div>
       </div>

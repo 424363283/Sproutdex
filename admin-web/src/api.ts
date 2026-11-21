@@ -25,6 +25,7 @@ export type Staff = {
   csrfToken: string;
   canInvite?: boolean;
   eventsSimulation?: boolean;
+  eventsCashNetwork?: Mode;
 };
 
 export type WalletUser = {
@@ -140,7 +141,7 @@ export type AuditEntry = {
   createdAt: string;
 };
 
-type Page<T> = { items: T[]; nextCursor?: string };
+export type Page<T> = { items: T[]; nextCursor?: string };
 export type Filter = Record<string, string>;
 
 const errorMessages: Record<string, string> = {
@@ -188,6 +189,10 @@ const errorMessages: Record<string, string> = {
   invalid_event_risk_policy: '请检查连胜次数和净盈利阈值。开启风控时至少有一项阈值大于 0。',
   event_risk_policy_changed: '风控规则已更新，请刷新后重试。',
   event_risk_permission_required: '当前账号没有修改风控规则或解除暂停的权限。',
+  event_cash_reconciliation_paused: '对账尚未通过，暂不可复核出款。',
+  event_cash_state_changed: '这笔提现的状态已变化，请刷新后重试。',
+  event_cash_independent_approval_required: '需要由另一位管理员复核。',
+  event_cash_permission_required: '当前账号没有此提现操作权限。',
   event_risk_already_released: '该钱包的此条暂停记录已解除，请刷新列表。',
 };
 
@@ -256,8 +261,12 @@ export function readFundingStats(mode: Mode | '', signal: AbortSignal) {
   return request<FundingStats>('/funding-stats' + query, { signal });
 }
 
-export function readEventState<T>(signal: AbortSignal) {
-  return request<T>('/events/state', { signal });
+export function readEventState<T>(signal: AbortSignal, namespace: 'events' | 'real-events' = 'events') {
+  return request<T>('/' + namespace + '/state', { signal });
+}
+
+export function readEventCashHealth<T>(signal: AbortSignal) {
+  return request<T>('/real-events/cash/health', { signal });
 }
 
 export function readEventOrderSummary(filters: Filter, signal: AbortSignal) {
