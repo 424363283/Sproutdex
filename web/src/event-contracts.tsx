@@ -6,14 +6,14 @@ import type { Address, LiveMode } from './types';
 import type { FundingProvider } from './funding';
 import { pollWhenVisible, priceText } from './market';
 import { EventChart } from './event-chart';
-import { EventHistory, type EventHistoryItems, type EventHistoryView } from './event-history';
+import { EventHistory } from './event-history';
 import { EventAssetIcon } from './event-asset-icon';
 import { buyTheme, sellTheme } from './ticket-theme';
-import { matchesWalletSession, verifyWalletSession, walletSessionChange, walletSessionRequest } from './wallet-session';
+import { useEventWalletSession, verifyEventWallet, walletNeedsVerification } from './event-wallet-session';
 import {
   EventRequestError, eventAssetEnabled, eventAssetLabel, eventErrorText, eventProfitBps, eventRequest, fetchEventPositions,
-  legacyEventAssets, type EventAccount, type EventAction,
-  type EventLedger, type EventMarket, type EventMarkets, type EventOrder, type EventPage, type EventSymbol,
+  legacyEventAssets, readEventHistory, type EventAccount, type EventAction, type EventHistoryItems, type EventHistoryView,
+  type EventMarket, type EventMarkets, type EventOrder, type EventSymbol,
 } from './event-contracts-api';
 import './event-contracts.css';
 
@@ -54,10 +54,6 @@ function saveAction(owner: Address, action?: EventAction) {
   } catch { /* The current page retains the request. */ }
 }
 
-function walletNeedsVerification(error: unknown) {
-  return error instanceof EventRequestError && (error.status === 401 || error.code === 'event_wallet_changed');
-}
-
 export default function EventContracts({ mode, owner, getProvider, onConnect }: Props) {
   const [notify, notificationHolder] = notification.useNotification({ placement: 'topRight', top: 66, duration: 5, maxCount: 3 });
   const [markets, setMarkets] = useState<EventMarkets>();
@@ -75,7 +71,8 @@ export default function EventContracts({ mode, owner, getProvider, onConnect }: 
   const [fundingOpen, setFundingOpen] = useState(false);
   const [parameterSymbol, setParameterSymbol] = useState<EventSymbol>();
   const [chartOrder, setChartOrder] = useState<EventOrder>();
-  const [verified, setVerified] = useState(false);
+  const [session, setVerified] = useEventWalletSession(mode, owner);
+  const verified = session === true;
   const [signing, setSigning] = useState(false);
   const [account, setAccount] = useState<EventAccount>();
   const [positions, setPositions] = useState<EventOrder[]>();
@@ -136,27 +133,6 @@ export default function EventContracts({ mode, owner, getProvider, onConnect }: 
   }), [revision]);
 
   useEffect(() => {
-    if (!owner) return;
-    const address = owner;
-    let controller: AbortController | undefined;
-    function check() {
-      controller?.abort();
-      const active = new AbortController();
-      controller = active;
-      void walletSessionRequest('/v1/session', active.signal).then(async response => {
-        const valid = response.ok && matchesWalletSession(await response.json(), mode, address);
-        if (!active.signal.aborted) setVerified(valid);
-      }).catch(() => { if (!active.signal.aborted) setVerified(false); });
-    }
-    check();
-    window.addEventListener(walletSessionChange, check);
-    return () => {
-      controller?.abort();
-      window.removeEventListener(walletSessionChange, check);
-    };
-  }, [mode, owner]);
-
-  useEffect(() => {
     if (!verified || !owner) return;
     return pollWhenVisible(async signal => {
       try {
@@ -183,12 +159,7 @@ export default function EventContracts({ mode, owner, getProvider, onConnect }: 
     if (!verified || !owner || view === 'open') return;
     return pollWhenVisible(async signal => {
       try {
-        const params = new URLSearchParams(cursor ? { cursor } : {});
-        if (view === 'closed') params.set('status', 'closed');
-        const query = '?' + params.toString();
-        const history: EventHistoryItems = view === 'ledger'
-          ? { kind: 'ledger', data: await eventRequest<EventPage<EventLedger>>('/ledger' + query, { signal, owner }) }
-          : { kind: 'orders', data: await eventRequest<EventPage<EventOrder>>('/orders' + query, { signal, owner }) };
+        const history = await readEventHistory(view, cursor, owner, signal);
         if (!signal.aborted) {
           setHistoryItems(history);
           setHistoryError(undefined);
@@ -215,15 +186,7 @@ export default function EventContracts({ mode, owner, getProvider, onConnect }: 
     setSigning(true);
     notify.destroy(walletNotice);
     try {
-      await verifyWalletSession(mode, address, mode === 'mainnet' ? 42161 : 421614, async expected => {
-        const provider = getProvider(address);
-        if (!provider || (expected && expected !== provider)) throw new Error('钱包连接已变化，请重新验证。');
-        const found = await provider.request({ method: 'eth_accounts' });
-        if (found[0]?.toLowerCase() !== address.toLowerCase() || getProvider(address) !== provider) {
-          throw new Error('钱包地址已变化，请重新验证。');
-        }
-        return provider;
-      });
+      await verifyEventWallet(mode, address, getProvider);
       setVerified(true);
       notify.success({ key: walletNotice, title: '钱包已验证', className: 'event-toast', role: 'status' });
     } catch (error) {

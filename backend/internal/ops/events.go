@@ -18,6 +18,7 @@ func (s *Server) registerEvents(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/events/markets", s.tradeRequest(s.eventMarkets, false))
 	mux.HandleFunc("GET /v1/events/chart", s.tradeRequest(s.eventChart, false))
 	mux.HandleFunc("GET /v1/events/account", s.eventWallet(s.eventAccount, false))
+	mux.HandleFunc("GET /v1/events/account/summary", s.eventWallet(s.eventAccountSummary, false))
 	mux.HandleFunc("GET /v1/events/ledger", s.eventWallet(s.eventLedger, false))
 	mux.HandleFunc("GET /v1/events/orders", s.eventWallet(s.eventOrders, false))
 	mux.HandleFunc("POST /v1/events/demo-credit", s.eventWallet(s.eventCredit, true))
@@ -100,6 +101,11 @@ func (s *Server) eventChart(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) eventAccount(w http.ResponseWriter, r *http.Request, user int64) {
 	result, err := s.events.Account(r.Context(), user)
+	s.eventReply(w, result, err)
+}
+
+func (s *Server) eventAccountSummary(w http.ResponseWriter, r *http.Request, user int64) {
+	result, err := s.events.WalletOrderTotals(r.Context(), user)
 	s.eventReply(w, result, err)
 }
 

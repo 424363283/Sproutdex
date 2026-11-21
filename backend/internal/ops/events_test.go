@@ -77,6 +77,28 @@ func TestEventRoutesScopeAndRulesAudit(t *testing.T) {
 		t.Fatalf("account scope owner=%+v, other=%+v", owner, other)
 	}
 
+	if _, err := db.Exec(`WITH feed AS (INSERT INTO event_feeds DEFAULT VALUES RETURNING id),
+		price AS (INSERT INTO event_prices(feed_id,symbol,price) SELECT id,'BTC',60000 FROM feed RETURNING id)
+		INSERT INTO event_orders(user_id,revision,symbol,direction,stake,profit,profit_bps,entry_sample,
+			accepted_at,expires_at,next_attempt_at,outcome,settled_at,payout)
+		SELECT u.id,1,'BTC','up',10000000,8500000,8500,p.id,now()-interval '5 minutes',now(),now(),
+			e.outcome,CASE WHEN e.outcome IS NOT NULL THEN now() END,e.payout
+		FROM price p CROSS JOIN (VALUES
+			($1::text,'win',18500000),($1,'loss',0),($1,NULL,NULL),($2::text,'win',18500000)
+		) AS e(address,outcome,payout) JOIN wallet_users u ON u.address=e.address AND u.mode='testnet'`, firstAddress, secondAddress); err != nil {
+		t.Fatal(err)
+	}
+	summary := account + "/summary"
+	request(t, h, http.MethodGet, tradeURL+summary, nil, testRequest{}, http.StatusUnauthorized)
+	call(second, firstAddress, tradeURL, http.MethodGet, summary, "", http.StatusConflict)
+	walletTotals := parseData[events.OrderTotals](t, call(mainnet, firstAddress, tradeURL, http.MethodGet, summary, "", http.StatusOK))
+	legacyTotals := parseData[events.OrderTotals](t, call(first, firstAddress, tradeURL, http.MethodGet, summary, "", http.StatusOK))
+	otherTotals := parseData[events.OrderTotals](t, call(second, secondAddress, tradeURL, http.MethodGet, summary, "", http.StatusOK))
+	if walletTotals != legacyTotals || walletTotals.Orders != 3 || walletTotals.Wins != 1 || walletTotals.Losses != 1 ||
+		walletTotals.Open != 1 || walletTotals.Net != "-1.5" || otherTotals.Orders != 1 || otherTotals.Net != "8.5" {
+		t.Fatalf("personal event totals owner=%+v, legacy=%+v, other=%+v", walletTotals, legacyTotals, otherTotals)
+	}
+
 	newMainnet := verifyTestWallet(t, h, 9, "mainnet")
 	_, newAddress := walletForTest(9)
 	call(newMainnet, newAddress, tradeURL, http.MethodPost, credit, creditKey, http.StatusOK)

@@ -47,6 +47,13 @@ func (t *OrderTotals) scan() []any {
 	return []any{&t.Orders, &t.Open, &t.Wins, &t.Losses, &t.Ties, &t.Voids, &t.Staked, &t.Net}
 }
 
+func (s *Service) WalletOrderTotals(ctx context.Context, user int64) (OrderTotals, error) {
+	var result OrderTotals
+	err := s.db.QueryRowContext(ctx, `SELECT `+orderTotalsSQL+` FROM event_orders o WHERE o.user_id=$1`, user).
+		Scan(result.scan()...)
+	return result, err
+}
+
 type OrderSummary struct {
 	OrderTotals
 	Wallets int64  `json:"wallets"`

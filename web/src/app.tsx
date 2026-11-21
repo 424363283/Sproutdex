@@ -265,7 +265,8 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
     </Suspense> : accountPage ? <Suspense fallback={<main className="sprout-page-loading" role="status">
       <SproutIndicator size={82} /><span>正在加载个人中心</span>
     </main>}>
-      <AccountCenter mode={mode} desk={desk} markets={markets} onConnect={openWallet} canConnect={canConnect} onFunding={openFunding} />
+      <AccountCenter mode={mode} desk={desk} markets={markets} eventsAvailable={eventsAvailable}
+        onConnect={openWallet} canConnect={canConnect} onFunding={openFunding} />
     </Suspense> : <Layout.Content id="trade" className="terminal">
       <MarketStrip feed={feed} symbol={current} quote={quote} motion={motion}
         picker={<MarketPicker mode={mode} market={market} markets={markets} loading={loading} onSelect={select} />} />

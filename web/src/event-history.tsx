@@ -3,7 +3,9 @@ import Decimal from 'decimal.js';
 import { ArrowDownRight, ArrowRight, ArrowUpRight, ChevronDown, ScanLine, Timer, Wallet } from 'lucide-react';
 import { EmptyState } from './empty-state';
 import { EventAssetIcon } from './event-asset-icon';
-import { eventCountdown, eventOutcomes, type EventLedger, type EventMarkets, type EventOrder, type EventPage, type EventQuote } from './event-contracts-api';
+import {
+  eventCountdown, eventOutcomes, type EventHistoryItems, type EventHistoryView, type EventLedger, type EventMarkets, type EventOrder, type EventQuote,
+} from './event-contracts-api';
 import { priceText } from './market';
 
 const tabs = [
@@ -11,9 +13,6 @@ const tabs = [
   { key: 'closed', label: '历史订单', empty: '暂无历史订单' },
   { key: 'ledger', label: '资金流水', empty: '暂无资金流水' },
 ] as const;
-export type EventHistoryView = typeof tabs[number]['key'];
-export type EventHistoryItems = { kind: 'orders'; data: EventPage<EventOrder> } | { kind: 'ledger'; data: EventPage<EventLedger> };
-
 const ledgerKinds: Record<string, string> = { credit: '模拟充值', to_event: '转入事件账户', to_funding: '划回资金账户', order: '下单冻结', settlement: '订单结算' };
 const accounts: Record<string, string> = { funding: '平台资金', event: '事件可用', frozen: '冻结本金', issuance: '模拟发放', reserve: '平台储备', reserved: '预留赔付' };
 const dates = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'medium', timeStyle: 'medium' });
@@ -21,13 +20,13 @@ const times = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', time
 const shortDates = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
-const stamp = (value: string) => dates.format(new Date(value));
+export const eventRecordTime = (value: string) => dates.format(new Date(value));
 const money = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
 const usdc = (value: string) => <>{money.format(Number(value))} <small className="muted">USDC</small></>;
 
 const tableProps = { className: 'trade-table', rowKey: 'id', size: 'small', pagination: false, scroll: { x: 'max-content' } } as const;
-const ledgerColumns: TableColumnsType<EventLedger> = [
-  { title: '时间', key: 'createdAt', className: 'trade-number', render: (_, entry) => stamp(entry.createdAt) },
+export const eventLedgerColumns: TableColumnsType<EventLedger> = [
+  { title: '时间', key: 'createdAt', className: 'trade-number', render: (_, entry) => eventRecordTime(entry.createdAt) },
   { title: '类型', key: 'kind', render: (_, entry) => ledgerKinds[entry.kind] ?? entry.kind },
   { title: '关联订单', key: 'orderId', render: (_, entry) => entry.orderId ? '#' + entry.orderId : '—' },
   { title: '资金变动', key: 'postings', render: (_, entry) => entry.postings.map((posting, index) => <div key={index}>
@@ -73,7 +72,7 @@ export function EventHistory({
         selected={selectedOrderId === order.id} onLocate={onLocate} />)}
     </ul> : empty;
   } else if (view === 'ledger') {
-    content = <Table<EventLedger> {...tableProps} columns={ledgerColumns}
+    content = <Table<EventLedger> {...tableProps} columns={eventLedgerColumns}
       dataSource={verified && items?.kind === 'ledger' ? items.data.items : []} locale={{ emptyText: empty }} />;
   } else {
     content = orders.length ? <ul className="event-settlements" aria-label="历史订单列表">
@@ -130,7 +129,7 @@ function PositionCard({ order, quote, now, selected, onLocate }: {
           <span className="event-position-side"><Direction size={13} aria-hidden />{upside ? '买涨' : '买跌'}</span>
         </div>
         <div className="event-position-meta">
-          <span><time dateTime={order.acceptedAt} title={'开仓时间 ' + stamp(order.acceptedAt)}>{times.format(new Date(order.acceptedAt))}</time> 开仓</span>
+          <span><time dateTime={order.acceptedAt} title={'开仓时间 ' + eventRecordTime(order.acceptedAt)}>{times.format(new Date(order.acceptedAt))}</time> 开仓</span>
           <OrderId id={order.id} />
         </div>
       </header>
@@ -178,7 +177,7 @@ function SettlementCard({ order, selected, onLocate }: {
             <strong>{order.symbol}/USD</strong>
             <span className="event-settlement-meta">
               <span className={order.direction === 'up' ? 'positive' : 'negative'}>{order.direction === 'up' ? '买涨' : '买跌'}</span>
-              <time dateTime={settlementTime} title={stamp(settlementTime)}>{shortDates.format(new Date(settlementTime))}</time>
+              <time dateTime={settlementTime} title={eventRecordTime(settlementTime)}>{shortDates.format(new Date(settlementTime))}</time>
             </span>
           </span>
         </span>
@@ -198,22 +197,22 @@ function SettlementCard({ order, selected, onLocate }: {
           <section>
             <h4>开仓</h4>
             <dl>
-              <div><dt>开仓时间</dt><dd>{stamp(order.acceptedAt)}</dd></div>
-              <div><dt>开仓报价时间</dt><dd>{stamp(order.entryObservedAt)}</dd></div>
+              <div><dt>开仓时间</dt><dd>{eventRecordTime(order.acceptedAt)}</dd></div>
+              <div><dt>开仓报价时间</dt><dd>{eventRecordTime(order.entryObservedAt)}</dd></div>
               <div><dt>本金</dt><dd>{usdc(order.stake)}</dd></div>
             </dl>
           </section>
           <section>
             <h4>到期</h4>
             <dl>
-              <div><dt>到期时间</dt><dd>{stamp(order.expiresAt)}</dd></div>
-              <div><dt>到期报价时间</dt><dd>{order.closeObservedAt ? stamp(order.closeObservedAt) : '—'}</dd></div>
+              <div><dt>到期时间</dt><dd>{eventRecordTime(order.expiresAt)}</dd></div>
+              <div><dt>到期报价时间</dt><dd>{order.closeObservedAt ? eventRecordTime(order.closeObservedAt) : '—'}</dd></div>
             </dl>
           </section>
           <section>
             <h4>结算</h4>
             <dl>
-              <div><dt>结算时间</dt><dd>{order.settledAt ? stamp(order.settledAt) : '—'}</dd></div>
+              <div><dt>结算时间</dt><dd>{order.settledAt ? eventRecordTime(order.settledAt) : '—'}</dd></div>
               <div><dt>净赔付率</dt><dd>{order.profitBps / 100}%</dd></div>
               <div><dt>结算到账</dt><dd>{order.payout === undefined ? '—' : usdc(order.payout)}</dd></div>
             </dl>

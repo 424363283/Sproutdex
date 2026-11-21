@@ -454,6 +454,41 @@
 .account-ledger-type { color: #c3efdf; }
 .account-detail-toolbar { margin-bottom: 12px; }
 
+.account-events { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 14px; }
+.account-events-heading, .account-event-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.account-events-heading { justify-content: space-between; }
+.account-events-heading > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.account-events-heading h3 { margin: 0; color: #edf7f5; font-size: 15px; font-weight: 650; }
+.account-events-heading .ant-tag { margin: 0; border-color: #37574e; background: #173029; color: #afebd5; }
+.account-event-stats {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  margin: 0;
+  border: 1px solid var(--account-edge);
+  border-radius: 12px;
+  background: var(--account-edge);
+}
+.account-event-stats > div { min-width: 0; padding: 13px 14px; background: var(--account-inset); }
+.account-event-stats dt { color: #abc0c6; font-size: var(--type-caption); }
+.account-event-stats dd {
+  margin: 6px 0 0;
+  color: #edf7f5;
+  overflow-wrap: anywhere;
+  font: 650 clamp(1rem, 2vw, 1.35rem)/1.22 var(--numeric-font);
+}
+.account-event-records-toolbar { display: flex; }
+.account-event-symbol { display: inline-flex; align-items: center; gap: 7px; }
+.account-event-symbol .token { width: 22px; height: 22px; }
+.account-event-pagination { justify-content: flex-end; color: var(--muted); font-size: var(--type-caption); }
+.account-event-pagination .ant-btn { width: 30px; height: 30px; }
+
 @media (prefers-reduced-motion: no-preference) {
   .account-hero-art { animation: account-art-enter 650ms cubic-bezier(.22, 1, .36, 1) both; }
   @keyframes account-art-enter {
@@ -483,6 +518,14 @@
   .account-funding-actions .ant-btn { height: 42px; }
   .account-center .ant-segmented.ant-segmented-sm .ant-segmented-item-label { line-height: 32px; }
   .account-trade-shortcut { min-height: 44px; }
+  .account-event-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .account-event-stats > :last-child { grid-column: 1 / -1; }
+  .account-event-records-toolbar .ant-segmented { width: 100%; }
+  .account-event-records-toolbar .ant-segmented-item { flex: 1; }
+}
+@media (max-width: 460px) {
+  .account-layout .header-inner { gap: 6px; padding-inline: 8px; }
+  .account-layout .brand-word { display: none; }
 }
 @media (max-width: 390px) {
   .account-hero-art { width: 56%; inset-inline-end: -8px; }
@@ -498,7 +541,7 @@
   .account-page-actions .ant-btn { gap: 5px; font-size: var(--type-caption); }
 }
 @media (max-width: 360px) {
-  .account-layout .header-inner { gap: 6px; padding-inline: 8px; }
+  .account-layout .market-mode > span:last-child { position: absolute; clip-path: inset(50%); }
   .account-stats { grid-template-columns: minmax(0, 1fr); padding: 0 10px; }
   .account-stats > div { display: flex; justify-content: space-between; align-items: baseline; padding: 7px 0; }
   .account-stats > div + div { border-inline-start: 0; border-top: 1px solid #2c4046; }

@@ -2,10 +2,11 @@ import { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import { Button, Modal, Segmented, Table, Tabs, Tooltip } from 'antd';
 import {
   ArrowDownToLine, ArrowRight, ArrowUpFromLine, BookOpenText, ChartNoAxesCombined, CircleCheck, Coins,
-  ClipboardList, Copy, Eye, EyeOff, FileClock, Layers3, RefreshCw, Wallet,
+  ClipboardList, Copy, Eye, EyeOff, FileClock, Layers3, RefreshCw, Timer, Wallet,
 } from 'lucide-react';
 import Decimal from 'decimal.js';
 import { AccountHistoryChart } from './account-history-chart';
+import AccountEvents from './account-events';
 import { accountModeLabels, assetText, fundingRows, fundsHistoryRows, useAccountInfo } from './account-center-data';
 import type { TradeDesk } from './desk';
 import { EmptyState } from './empty-state';
@@ -29,11 +30,14 @@ const ledgerDate = new Intl.DateTimeFormat('zh-CN', {
 });
 const emptySeries: [number, string][] = [];
 
-type Props = { mode: Mode; desk: TradeDesk; markets: Market[]; onConnect: () => void; canConnect: boolean; onFunding: (view: FundingView) => void };
-type DetailsTab = 'funding' | 'contracts' | 'spot' | 'ledger';
+type Props = {
+  mode: Mode; desk: TradeDesk; markets: Market[]; eventsAvailable: boolean;
+  onConnect: () => void; canConnect: boolean; onFunding: (view: FundingView) => void;
+};
+type DetailsTab = 'funding' | 'contracts' | 'events' | 'spot' | 'ledger';
 type ContractTab = (typeof contractTabs)[number]['value'];
 
-export default function AccountCenter({ mode, desk, markets, onConnect, canConnect, onFunding }: Props) {
+export default function AccountCenter({ mode, desk, markets, eventsAvailable, onConnect, canConnect, onFunding }: Props) {
   const [accountTab, setAccountTab] = useState<DetailsTab>('funding');
   const [contractTab, setContractTab] = useState<ContractTab>('assets');
   const [range, setRange] = useState<(typeof ranges)[number]['value']>('week');
@@ -149,6 +153,7 @@ export default function AccountCenter({ mode, desk, markets, onConnect, canConne
     <header className="account-page-title">
       <h1>个人中心</h1>
       <div className="account-page-actions">
+        {!demo && eventsAvailable && <Button icon={<Timer size={15} />} onClick={() => showDetails('events')}>事件合约账户</Button>}
         {!demo && connected && <Tooltip title="刷新资产数据"><Button icon={<RefreshCw size={15} />}
           aria-label="刷新资产数据" onClick={() => { setRefresh(value => value + 1); desk.refreshWalletBalances(); }} /></Tooltip>}
         {!demo && <Button type="text" icon={<BookOpenText size={15} />} onClick={() => setShowRules(true)}>交易说明</Button>}
@@ -254,6 +259,11 @@ export default function AccountCenter({ mode, desk, markets, onConnect, canConne
           {fundingTable}
         </> },
         { key: 'contracts', label: '合约账户', icon: <Layers3 size={15} aria-hidden="true" />, children: contractContent },
+        ...(!demo && eventsAvailable ? [{
+          key: 'events', label: '事件合约', icon: <Timer size={15} aria-hidden="true" />,
+          children: <AccountEvents key={mode + '/' + (owner ?? '')} mode={mode} owner={owner}
+            getProvider={desk.getFundingProvider} onConnect={onConnect} canConnect={canConnect} hidden={hidden} revision={refresh} />,
+        }] : []),
         { key: 'spot', label: '现货账户', icon: <Coins size={15} aria-hidden="true" />,
           children: <EmptyState icon={Coins} title="Sprout 现货交易待开通" /> },
         ...(!demo ? [{ key: 'ledger', label: '资金流水', icon: <FileClock size={15} aria-hidden="true" />, children: <>

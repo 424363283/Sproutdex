@@ -40,6 +40,7 @@ export type EventMarkets = EventPolicy & {
   quotes: Partial<Record<EventSymbol, EventQuote>>;
 };
 export type EventAccount = { funding: string; event: string; frozen: string; credited: boolean; open: number; orderPaused?: boolean };
+export type EventOrderTotals = { orders: number; open: number; wins: number; losses: number; ties: number; voids: number; staked: string; net: string };
 export type EventOutcome = 'open' | 'win' | 'loss' | 'tie' | 'void';
 export const eventOutcomes: Record<EventOutcome, string> = {
   open: '等待结算', win: '盈利', loss: '亏损', tie: '平局退款', void: '行情异常退款',
@@ -73,7 +74,16 @@ export type EventLedger = {
   postings: { from: string; to: string; amount: string }[];
 };
 export type EventPage<T> = { items: T[]; nextCursor?: string };
+export type EventHistoryView = 'open' | 'closed' | 'ledger';
+export type EventHistoryItems = { kind: 'orders'; data: EventPage<EventOrder> } | { kind: 'ledger'; data: EventPage<EventLedger> };
 export type EventAction = { key: string; path: '/demo-credit' | '/transfers' | '/orders'; body: object };
+
+export async function readEventHistory(view: EventHistoryView, cursor: string, owner: string, signal: AbortSignal): Promise<EventHistoryItems> {
+  const query = new URLSearchParams(cursor ? { cursor } : {});
+  if (view === 'ledger') return { kind: 'ledger', data: await eventRequest<EventPage<EventLedger>>('/ledger?' + query, { owner, signal }) };
+  query.set('status', view);
+  return { kind: 'orders', data: await eventRequest<EventPage<EventOrder>>('/orders?' + query, { owner, signal }) };
+}
 
 export function eventCountdown(expiresAt: string, now: number) {
   const seconds = Math.max(0, Math.ceil((Date.parse(expiresAt) - now) / 1000));
