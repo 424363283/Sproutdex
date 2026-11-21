@@ -14,13 +14,26 @@ const accountTabs = [
   { key: 'fills', label: '成交历史' },
 ] as const;
 
-export function Portfolio({ desk, mode, markets, onClose, onConnect, canConnect }: {
-  desk: TradeDesk; mode: Mode; markets: Market[]; onClose: (position: Position) => void; onConnect: () => void; canConnect: boolean;
+export function Portfolio({ desk, mode, markets, onClose, onConnect, canConnect, mobileTab }: {
+  desk: TradeDesk; mode: Mode; markets: Market[]; onClose: (position: Position) => void; onConnect: () => void; canConnect: boolean; mobileTab?: 'positions' | 'orders';
 }) {
   const connected = mode === 'demo' ? desk.demoActive : Boolean(desk.address);
   const enabled = mode === 'demo' || desk.authorized;
   const syncing = mode !== 'demo' && connected && !desk.accountFresh;
   const connectLabel = mode === 'demo' ? '启动模拟交易' : '连接钱包';
+
+  function content(key: (typeof accountTabs)[number]['key'], label: string) {
+    if (desk.account[key].length) return <Suspense fallback={<EmptyState title="正在加载账户明细" loading />}>
+      <AccountTable tab={key} desk={desk} markets={markets} enabled={enabled} onClose={onClose} mobile={Boolean(mobileTab)} />
+    </Suspense>;
+    if (!connected) return <EmptyState icon={Wallet} title={connectLabel + '后查看' + label}
+      action={<Button onClick={onConnect} disabled={!canConnect}>{connectLabel}</Button>} />;
+    return syncing ? <EmptyState title="正在同步账户" loading /> : <AccountActivityEmpty tab={key} />;
+  }
+
+  if (mobileTab) return <section id="portfolio" aria-label={mobileTab === 'positions' ? '永续持仓' : '当前委托'}>
+    {content(mobileTab, mobileTab === 'positions' ? '持仓' : '当前委托')}
+  </section>;
 
   return <section id="portfolio" className="panel history-panel" aria-label="持仓与订单">
     <Tabs destroyOnHidden tabBarGutter={4} className="view-tabs portfolio-tabs" classNames={{ header: 'workspace-drag-handle' }}
@@ -34,11 +47,7 @@ export function Portfolio({ desk, mode, markets, onClose, onConnect, canConnect 
           key,
           label: <span className="portfolio-tab">{label}{connected && (!syncing || count > 0) && key !== 'fills' &&
             <> <span className="portfolio-tab-count">{count}</span></>}</span>,
-          children: count ? <Suspense fallback={<EmptyState title="正在加载账户明细" loading />}>
-            <AccountTable tab={key} desk={desk} markets={markets} enabled={enabled} onClose={onClose} />
-          </Suspense> : !connected ? <EmptyState icon={Wallet} title={connectLabel + '后查看' + label}
-            action={<Button onClick={onConnect} disabled={!canConnect}>{connectLabel}</Button>} />
-            : syncing ? <EmptyState title="正在同步账户" loading /> : <AccountActivityEmpty tab={key} />,
+          children: content(key, label),
         };
       })} />
   </section>;

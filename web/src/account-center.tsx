@@ -1,7 +1,7 @@
 import { lazy, Suspense, useMemo, useRef, useState, type MouseEventHandler } from 'react';
 import { Button, Modal, Segmented, Table, Tabs, Tooltip } from 'antd';
 import {
-  ArrowDownToLine, ArrowRight, ArrowUpFromLine, BookOpenText, ChartNoAxesCombined, CircleCheck, Coins,
+  ArrowDownToLine, ArrowRight, ArrowUpFromLine, BookOpenText, ChartNoAxesCombined, ChevronRight, CircleCheck, Coins,
   ClipboardList, Copy, Eye, EyeOff, FileClock, Layers3, RefreshCw, Timer, Wallet,
 } from 'lucide-react';
 import Decimal from 'decimal.js';
@@ -13,6 +13,7 @@ import { EmptyState } from './empty-state';
 import type { FundingView } from './funding';
 import { fetchFundsHistory, fetchPortfolioHistory } from './hyperliquid';
 import { numberText } from './market';
+import { MobileBackBar, MobileRecord } from './mobile-terminal';
 import { serviceFeePercent } from './service-fee';
 import sproutMark from './sprout-mark.svg';
 import accountSprout from './account-sprout.webp';
@@ -31,13 +32,15 @@ const ledgerDate = new Intl.DateTimeFormat('zh-CN', {
 const emptySeries: [number, string][] = [];
 
 type Props = {
+  mobile?: boolean;
   mode: Mode; desk: TradeDesk; markets: Market[]; eventsAvailable: boolean;
   onConnect: () => void; canConnect: boolean; onFunding: (view: FundingView) => void; followPageLink: MouseEventHandler<HTMLElement>;
 };
 type DetailsTab = 'funding' | 'contracts' | 'events' | 'spot' | 'ledger';
 type ContractTab = (typeof contractTabs)[number]['value'];
 
-export default function AccountCenter({ mode, desk, markets, eventsAvailable, onConnect, canConnect, onFunding, followPageLink }: Props) {
+export default function AccountCenter({ mobile, mode, desk, markets, eventsAvailable, onConnect, canConnect, onFunding, followPageLink }: Props) {
+  const [phoneDetail, setPhoneDetail] = useState<DetailsTab | 'performance'>();
   const [accountTab, setAccountTab] = useState<DetailsTab>('funding');
   const [contractTab, setContractTab] = useState<ContractTab>('assets');
   const [range, setRange] = useState<(typeof ranges)[number]['value']>('week');
@@ -77,11 +80,17 @@ export default function AccountCenter({ mode, desk, markets, eventsAvailable, on
   function showDetails(tab: DetailsTab, contract?: ContractTab) {
     setAccountTab(tab);
     if (contract) setContractTab(contract);
+    if (mobile) { openPhoneDetail(tab); return; }
     const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
     requestAnimationFrame(() => {
       details.current?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
       details.current?.scrollIntoView({ block: 'start', behavior });
     });
+  }
+
+  function openPhoneDetail(page?: DetailsTab | 'performance') {
+    setPhoneDetail(page);
+    window.scrollTo(0, 0);
   }
 
   async function copyAddress() {
@@ -98,6 +107,10 @@ export default function AccountCenter({ mode, desk, markets, eventsAvailable, on
       action={<Button onClick={() => showDetails('contracts', 'assets')}>查看合约账户</Button>} />
     : !funding.data ? <EmptyState icon={Wallet} loading={funding.loading}
       title={funding.failed ? '余额读取失败，请刷新重试' : '正在加载链上交易余额'} />
+    : mobile ? holdings.length
+      ? <div className="phone-records">{holdings.map(row => <MobileRecord key={row.key} title={row.coin}
+        fields={[[ '总余额', valueText(row.total) ], [ '占用', valueText(row.hold) ], [ '可用余额', valueText(row.available) ]]} />)}</div>
+      : <EmptyState icon={Coins} title="暂无链上交易余额" />
     : <Table<(typeof holdings)[number]> {...tableProps} rowKey="key" dataSource={holdings}
       locale={{ emptyText: <EmptyState icon={Coins} title="暂无链上交易余额" variant="table" /> }} columns={[
       { title: '币种', dataIndex: 'coin', render: (symbol: string) => <span className="account-asset-name">
@@ -121,7 +134,7 @@ export default function AccountCenter({ mode, desk, markets, eventsAvailable, on
       : contractTab !== 'assets' ? !desk.accountFresh && desk.account[contractTab].length === 0
         ? <EmptyState title="正在同步合约账户" loading />
         : <Suspense fallback={<EmptyState title="正在加载账户明细" loading />}>
-          <AccountTable tab={contractTab} desk={desk} markets={markets} readOnly />
+          <AccountTable tab={contractTab} desk={desk} markets={markets} readOnly mobile={mobile} />
         </Suspense>
         : sharedMargin ? <EmptyState icon={Wallet} title="合约与现货共享资金"
           description={accountModeLabels[accountMode] + '的余额在资金账户中显示。'}
@@ -129,6 +142,10 @@ export default function AccountCenter({ mode, desk, markets, eventsAvailable, on
         : !demo && accountMode !== 'disabled' ? <EmptyState icon={Wallet} loading={abstraction.loading}
           title={abstraction.loading ? '正在识别账户模式' : '请在资金账户查看链上交易余额'} />
         : !desk.accountFresh ? <EmptyState title="正在同步合约账户" loading />
+        : mobile ? contractBalances.length
+          ? <div className="phone-records">{contractBalances.map(row => <MobileRecord key={row.id} title={row.market}
+            fields={[[ '保证金币种', row.quote ], [ '账户权益', valueText(row.balance) ], [ '可用保证金', valueText(row.available) ]]} />)}</div>
+          : <EmptyState icon={Coins} title="暂无合约资产" />
         : <Table<(typeof contractBalances)[number]> {...tableProps} rowKey="id" dataSource={contractBalances}
           locale={{ emptyText: <EmptyState icon={Coins} title="暂无合约资产" variant="table" /> }} columns={[
           { title: '合约市场', dataIndex: 'market' }, { title: '保证金币种', dataIndex: 'quote' },
@@ -141,6 +158,10 @@ export default function AccountCenter({ mode, desk, markets, eventsAvailable, on
     : hidden ? <EmptyState icon={EyeOff} title="资产数据已隐藏" />
     : !fundsHistory.data ? <EmptyState icon={FileClock} loading={fundsHistory.loading}
       title={fundsHistory.failed ? '资金流水读取失败，请刷新重试' : '正在加载资金流水'} />
+    : mobile ? ledger.length
+      ? <div className="phone-records">{ledger.map(row => <MobileRecord key={row.id} title={row.label} status={ledgerDate.format(row.time)}
+        fields={[[ '币种', row.coin ], [ '金额', valueText(row.value) ]]} />)}</div>
+      : <EmptyState icon={FileClock} title="近 30 天暂无资金流水" />
     : <Table<(typeof ledger)[number]> {...tableProps} rowKey="id" dataSource={ledger}
       locale={{ emptyText: <EmptyState icon={FileClock} title="近 30 天暂无资金流水" variant="table" /> }} columns={[
       { title: '时间', dataIndex: 'time', render: (time: number) => ledgerDate.format(time) },
@@ -148,6 +169,101 @@ export default function AccountCenter({ mode, desk, markets, eventsAvailable, on
       { title: '币种', dataIndex: 'coin' },
       { title: '金额', dataIndex: 'value', align: 'right', render: valueText },
     ]} />;
+
+  const performance = <section className="panel account-performance" aria-labelledby="account-performance-title">
+    <div className="account-performance-head">
+      <h2 id="account-performance-title"><span className="account-section-icon" aria-hidden="true"><ChartNoAxesCombined size={18} /></span>账户走势</h2>
+      <Segmented className="account-ranges" options={[...ranges]} value={range} onChange={setRange} aria-label="走势时间范围" />
+    </div>
+    <dl className="account-stats">
+      <div><dt>期末账户价值</dt><dd>{usd(selectedPeriod?.accountValueHistory.at(-1)?.[1])}</dd></div>
+      <div><dt>期间净盈亏</dt><dd className={hidden || !pnl || pnl.isZero() ? undefined : pnl.isNegative() ? 'negative' : 'positive'}>
+        {hidden ? '••••' : !pnl ? '—' : (pnl.isNegative() ? '−$' : pnl.isZero() ? '$' : '+$') + numberText(pnl.abs().toFixed())}</dd></div>
+      <div><dt>期间成交额</dt><dd>{usd(selectedPeriod?.vlm)}</dd></div>
+    </dl>
+    <div className="account-chart-card">
+      <div className="account-chart-controls"><Segmented options={[...metrics]} value={metric} onChange={setMetric} aria-label="走势指标" /></div>
+      <div className="account-chart-surface">
+        {!connected ? <EmptyState variant="chart" icon={ChartNoAxesCombined}
+          title={demo ? '启动模拟交易后查看账户' : '连接钱包后查看账户走势'} />
+          : hidden ? <EmptyState variant="chart" icon={EyeOff} title="资产数据已隐藏" />
+          : demo ? <EmptyState variant="chart" icon={ChartNoAxesCombined} title="模拟账户暂无历史走势" />
+          : history.loading ? <EmptyState variant="chart" title="正在加载走势" loading />
+          : history.failed && !history.data ? <EmptyState variant="chart" icon={ChartNoAxesCombined} title="走势读取失败，请刷新重试" />
+          : <AccountHistoryChart key={range + metric} series={series} label={metric === 'value' ? '账户价值走势' : '累计盈亏走势'} />}
+      </div>
+    </div>
+  </section>;
+  const eventDetails = !demo && <AccountEvents key={mode + '/' + (owner ?? '')} mobile={mobile} mode={mode} owner={owner}
+    getProvider={desk.getFundingProvider} onConnect={onConnect} canConnect={canConnect}
+    hidden={hidden} revision={refresh} followPageLink={followPageLink} />;
+  const ledgerDetails = <>
+    <div className="account-funding-ledger-heading">
+      <h3 className="account-funding-label">链上资金流水 <span className="account-ledger-period">近 30 天</span></h3>
+      <Button onClick={() => onFunding('history')}>充提进度</Button>
+    </div>
+    {ledgerContent}
+  </>;
+  const rules = showRules && <Modal title="交易说明" className="service-fee-dialog" open onCancel={() => setShowRules(false)} footer={null}>
+    <p>委托由外部链上交易协议撮合和结算，资产归属于所连接的钱包对应的链上交易账户。</p>
+    <p>{desk.serviceFee ? 'Sprout 服务费按实际成交金额收取 ' + serviceFeePercent(desk.serviceFee) + '，基础交易费另计。'
+      : desk.serviceFee === null ? '当前免收 Sprout 服务费，基础交易费按协议结算。' : '当前费率配置暂不可用。'}</p>
+  </Modal>;
+
+  if (mobile) {
+    const detailTitles = {
+      contracts: contractTab === 'positions' ? '永续持仓' : contractTab === 'fills' ? '成交历史' : '永续账户',
+      events: '事件合约账户', ledger: '资金流水', funding: '钱包资产', performance: '账户走势', spot: '现货账户',
+    };
+    const detailViews = { contracts: contractContent, events: eventDetails, ledger: ledgerDetails, funding: fundingTable, performance, spot: null };
+    const rows = [
+      { label: '永续持仓', Icon: Layers3, open: () => showDetails('contracts', 'positions') },
+      ...(!demo && eventsAvailable ? [{ label: '事件合约账户', Icon: Timer, open: () => showDetails('events') }] : []),
+      { label: '成交历史', Icon: ClipboardList, open: () => showDetails('contracts', 'fills') },
+      ...(!demo ? [{ label: '资金流水', Icon: FileClock, open: () => showDetails('ledger') }] : []),
+      { label: '钱包资产', Icon: Coins, open: () => showDetails('funding') },
+      { label: '账户走势', Icon: ChartNoAxesCombined, open: () => openPhoneDetail('performance') },
+      ...(!demo ? [{ label: '交易说明', Icon: BookOpenText, open: () => setShowRules(true) }] : []),
+    ];
+    return <main id="account" className="phone-screen phone-account">
+      {phoneDetail ? <>
+        <MobileBackBar title={detailTitles[phoneDetail]} onBack={() => openPhoneDetail()} />
+        <div className="phone-account-detail">{detailViews[phoneDetail]}</div>
+      </> : <>
+        <header className="phone-account-heading">
+          <h1>我的</h1>
+          {!demo && connected && <Button type="text" icon={<RefreshCw size={16} />} aria-label="刷新资产数据"
+            onClick={() => { setRefresh(value => value + 1); desk.refreshWalletBalances(); }} />}
+        </header>
+        <section className="phone-account-summary" aria-label="账户权益">
+          {connected ? <div className="phone-wallet-line">
+            <Wallet size={15} aria-hidden />
+            <span>{owner ? <code title={owner}>{owner.slice(0, 8)}…{owner.slice(-6)}</code> : '模拟账户已启用'}</span>
+            {owner && <Button type="text" icon={copied ? <CircleCheck size={14} /> : <Copy size={14} />} aria-label="复制钱包地址"
+              onClick={() => void copyAddress()} />}
+            <span className="sr-only" role="status">{copied ? '钱包地址已复制' : copyStatus === 'error' ? '复制失败' : ''}</span>
+          </div> : <Button type="text" className="phone-wallet-line" icon={<Wallet size={15} />} disabled={!canConnect} onClick={onConnect}>
+            {demo ? '启动模拟交易' : '连接钱包'} <ChevronRight size={15} />
+          </Button>}
+          <div className="phone-equity-label">{demo ? '模拟账户权益' : '链上交易资产估值'}
+            <Button type="text" icon={hidden ? <EyeOff size={15} /> : <Eye size={15} />}
+              aria-label={hidden ? '显示资产金额' : '隐藏资产金额'} onClick={() => setHidden(value => !value)} />
+          </div>
+          <strong className="phone-equity-value">{valueText(lastValue)}{!hidden && lastValue !== undefined && <small> {demo ? 'USDC' : 'USD'}</small>}</strong>
+          {!demo && <div className="phone-account-funding">
+            <Button type="primary" icon={<ArrowDownToLine size={15} />} onClick={() => onFunding('deposit')}>存入</Button>
+            <Button icon={<ArrowUpFromLine size={15} />} onClick={() => onFunding('withdraw')}>提取</Button>
+          </div>}
+        </section>
+        <div className="phone-account-menu" aria-label="账户明细">
+          {rows.map(({ label, Icon, open }) => <button type="button" key={label} onClick={open}>
+            <Icon size={16} aria-hidden /><span>{label}</span><ChevronRight size={15} aria-hidden />
+          </button>)}
+        </div>
+      </>}
+      {rules}
+    </main>;
+  }
 
   return <main id="account" className="account-center">
     <header className="account-page-title">
@@ -224,30 +340,7 @@ export default function AccountCenter({ mode, desk, markets, eventsAvailable, on
         </div>
       </section>
 
-      <section className="panel account-performance" aria-labelledby="account-performance-title">
-        <div className="account-performance-head">
-          <h2 id="account-performance-title"><span className="account-section-icon" aria-hidden="true"><ChartNoAxesCombined size={18} /></span>账户走势</h2>
-          <Segmented className="account-ranges" options={[...ranges]} value={range} onChange={setRange} aria-label="走势时间范围" />
-        </div>
-        <dl className="account-stats">
-          <div><dt>期末账户价值</dt><dd>{usd(selectedPeriod?.accountValueHistory.at(-1)?.[1])}</dd></div>
-          <div><dt>期间净盈亏</dt><dd className={hidden || !pnl || pnl.isZero() ? undefined : pnl.isNegative() ? 'negative' : 'positive'}>
-            {hidden ? '••••' : !pnl ? '—' : (pnl.isNegative() ? '−$' : pnl.isZero() ? '$' : '+$') + numberText(pnl.abs().toFixed())}</dd></div>
-          <div><dt>期间成交额</dt><dd>{usd(selectedPeriod?.vlm)}</dd></div>
-        </dl>
-        <div className="account-chart-card">
-          <div className="account-chart-controls"><Segmented options={[...metrics]} value={metric} onChange={setMetric} aria-label="走势指标" /></div>
-          <div className="account-chart-surface">
-            {!connected ? <EmptyState variant="chart" icon={ChartNoAxesCombined}
-              title={demo ? '启动模拟交易后查看账户' : '连接钱包后查看账户走势'} />
-              : hidden ? <EmptyState variant="chart" icon={EyeOff} title="资产数据已隐藏" />
-              : demo ? <EmptyState variant="chart" icon={ChartNoAxesCombined} title="模拟账户暂无历史走势" />
-              : history.loading ? <EmptyState variant="chart" title="正在加载走势" loading />
-              : history.failed && !history.data ? <EmptyState variant="chart" icon={ChartNoAxesCombined} title="走势读取失败，请刷新重试" />
-              : <AccountHistoryChart key={range + metric} series={series} label={metric === 'value' ? '账户价值走势' : '累计盈亏走势'} />}
-          </div>
-        </div>
-      </section>
+      {performance}
     </div>
 
     <section className="panel account-details" ref={details} aria-labelledby="account-details-title">
@@ -261,25 +354,13 @@ export default function AccountCenter({ mode, desk, markets, eventsAvailable, on
         { key: 'contracts', label: '合约账户', icon: <Layers3 size={15} aria-hidden="true" />, children: contractContent },
         ...(!demo && eventsAvailable ? [{
           key: 'events', label: '事件合约', icon: <Timer size={15} aria-hidden="true" />,
-          children: <AccountEvents key={mode + '/' + (owner ?? '')} mode={mode} owner={owner}
-            getProvider={desk.getFundingProvider} onConnect={onConnect} canConnect={canConnect}
-            hidden={hidden} revision={refresh} followPageLink={followPageLink} />,
+          children: eventDetails,
         }] : []),
         { key: 'spot', label: '现货账户', icon: <Coins size={15} aria-hidden="true" />,
           children: <EmptyState icon={Coins} title="Sprout 现货交易待开通" /> },
-        ...(!demo ? [{ key: 'ledger', label: '资金流水', icon: <FileClock size={15} aria-hidden="true" />, children: <>
-          <div className="account-funding-ledger-heading">
-            <h3 className="account-funding-label">链上资金流水 <span className="account-ledger-period">近 30 天</span></h3>
-            <Button onClick={() => onFunding('history')}>充提进度</Button>
-          </div>
-          {ledgerContent}
-        </> }] : []),
+        ...(!demo ? [{ key: 'ledger', label: '资金流水', icon: <FileClock size={15} aria-hidden="true" />, children: ledgerDetails }] : []),
       ]} />
     </section>
-    {showRules && <Modal title="交易说明" className="service-fee-dialog" open onCancel={() => setShowRules(false)} footer={null}>
-      <p>委托由外部链上交易协议撮合和结算，资产归属于所连接的钱包对应的链上交易账户。</p>
-      <p>{desk.serviceFee ? 'Sprout 服务费按实际成交金额收取 ' + serviceFeePercent(desk.serviceFee) + '，基础交易费另计。'
-        : desk.serviceFee === null ? '当前免收 Sprout 服务费，基础交易费按协议结算。' : '当前费率配置暂不可用。'}</p>
-    </Modal>}
+    {rules}
   </main>;
 }

@@ -12,7 +12,7 @@ import { BASE_TRADE_FEES, type Draft, type Market, type Mode, type QuantityUnit 
 import { WorkspaceGrip } from './workspace';
 import { buyTheme, sellTheme } from './ticket-theme';
 
-type Props = { market?: Market; mode: Mode; desk: TradeDesk; onConnect: () => void; feed: MarketFeed; draft: Draft; setDraft: Dispatch<SetStateAction<Draft>> };
+type Props = { mobile?: boolean; market?: Market; mode: Mode; desk: TradeDesk; onConnect: () => void; feed: MarketFeed; draft: Draft; setDraft: Dispatch<SetStateAction<Draft>> };
 
 const orderTypes: { value: Draft['kind']; label: string }[] = [
   { value: 'market', label: '市价' },
@@ -22,11 +22,12 @@ const orderSides: { value: Draft['side']; label: string }[] = [
   { value: 'buy', label: '买入 / 做多' },
   { value: 'sell', label: '卖出 / 做空' },
 ];
+const phoneSides: typeof orderSides = [{ value: 'buy', label: '买入' }, { value: 'sell', label: '卖出' }];
 const sizeMarks = { 0: '0%', 25: '25%', 50: '50%', 75: '75%', 100: '100%' };
 const clampPercent = (value: number) => Math.min(100, Math.max(0, Math.round(value)));
 const LeverageDialog = lazy(() => import('./leverage-dialog'));
 const ServiceFeeModal = lazy(() => import('antd/es/modal'));
-export function Ticket({ market, mode, desk, onConnect, feed, draft, setDraft }: Props) {
+export function Ticket({ mobile, market, mode, desk, onConnect, feed, draft, setDraft }: Props) {
   const [settings, setSettings] = useState<'open' | 'closing'>();
   const [feeDialog, setFeeDialog] = useState<string>();
   const [previewRatio, setPreviewRatio] = useState(0);
@@ -131,23 +132,45 @@ export function Ticket({ market, mode, desk, onConnect, feed, draft, setDraft }:
     }
   }
 
-  return <section className="panel order-panel" id="order-form">
-    <div className="panel-head workspace-drag-handle">
+  const preview = <dl className="ticket-summary" aria-label="订单预览">
+    <div><dt title="当前仓位的强平价">强平价格</dt><dd>{desk.accountFresh && position?.liquidationPx ? priceText(position.liquidationPx) + ' ' + quote : 'N/A'}</dd></div>
+    <div><dt>订单价值</dt><dd>{quoteAmount(value)}</dd></div>
+    <div><dt title="按订单价值除以当前杠杆估算">所需保证金</dt><dd>{quoteAmount(margin)}</dd></div>
+    {draft.kind === 'market' && <div><dt title="按可成交盘口估算，实际成交价格可能变化">滑点</dt>
+      <dd className="ticket-slippage">预估 {draft.size ? percentText(slippage) : '0%'} / 上限 {percentText(Number(draft.slippage))}</dd></div>}
+    <div><dt title={market?.dex ? '此市场的实际费率按市场规则与报价币计算，当前为参考费率' : '费率按吃单 / 挂单顺序显示'}>{demo ? '模拟费率' : '费用'}</dt><dd>{feeText}</dd></div>
+    {previewFee !== null && !demo && <div><dt title="按实际成交金额收取，未成交部分免收">Sprout 服务费</dt><dd>{serviceFeeText}
+      {estimatedFee && <> · 约 {estimatedFee.lt('0.000001') ? '< 0.000001' : numberText(estimatedFee.toFixed(), 6)} {quote}</>}
+    </dd></div>}
+  </dl>;
+
+  const leverageButton = <Button className="leverage-trigger" disabled={!market || desk.busy} onClick={() => setSettings('open')}
+    aria-label="调整保证金模式和杠杆">{leverageMode} {leverage ? leverage + '×' : '杠杆'} <ChevronDown size={13} /></Button>;
+  const direction = <Segmented block size="middle" className="trade-switch side-toggle" aria-label="交易方向"
+    options={mobile ? phoneSides : orderSides} value={draft.side} onChange={side => change({ side })} />;
+
+  return <section className={mobile ? 'phone-perp-ticket' : 'panel order-panel'} id="order-form" aria-label={mobile ? '永续下单' : undefined}>
+    {!mobile && <div className="panel-head workspace-drag-handle">
       <div className="ticket-heading"><WorkspaceGrip label="下单区" /><h2><Settings2 size={15} /> 下单</h2></div>
       <div className="ticket-settings">
-        <Button className="leverage-trigger" disabled={!market || desk.busy} onClick={() => setSettings('open')}
-          aria-label="调整保证金模式和杠杆">{leverageMode} {leverage ? leverage + '×' : '杠杆'} <ChevronDown size={13}/></Button>
+        {leverageButton}
         {desk.accountMode && <span className="ticket-account-mode">{accountModeLabels[desk.accountMode]}</span>}
       </div>
-    </div>
+    </div>}
     <ConfigProvider theme={draft.side === 'sell' ? sellTheme : buyTheme}>
     <Form className="ticket" data-side={draft.side} onFinish={submit}>
-      <Segmented block className="trade-switch order-types" aria-label="订单类型" options={orderTypes} value={draft.kind} onChange={kind => change({ kind })} />
-      <Segmented block size="middle" className="trade-switch side-toggle" aria-label="交易方向"
-        options={orderSides} value={draft.side} onChange={side => change({ side })} />
+      {mobile ? <>
+        {direction}
+        {leverageButton}
+        <Select aria-label="订单类型" className="phone-order-type" value={draft.kind} options={orderTypes} virtual={false}
+          onChange={kind => change({ kind })} />
+      </> : <>
+        <Segmented block className="trade-switch order-types" aria-label="订单类型" options={orderTypes} value={draft.kind} onChange={kind => change({ kind })} />
+        {direction}
+      </>}
       <dl className="ticket-balances">
         <div><dt>可用保证金</dt><dd>{numberText(available)} <small>{quote}</small></dd></div>
-        <div><dt>当前仓位</dt><dd>{market && (!connected || desk.accountFresh) ? numberText(positionSize.toFixed(), market.szDecimals) : '—'} <small>{base}</small></dd></div>
+        {!mobile && <div><dt>当前仓位</dt><dd>{market && (!connected || desk.accountFresh) ? numberText(positionSize.toFixed(), market.szDecimals) : '—'} <small>{base}</small></dd></div>}
       </dl>
       {draft.kind === 'limit' && <Input className="field" aria-label="价格" prefix="价格" suffix={quote} inputMode="decimal"
         autoComplete="off" maxLength={26} value={draft.price} placeholder={reference ? priceText(reference) : '0.00'} onChange={e => change({ price: e.target.value })}/>}
@@ -186,23 +209,13 @@ export function Ticket({ market, mode, desk, onConnect, feed, draft, setDraft }:
         icon={!ready && <Wallet size={15} />} loading={desk.busy} disabled={!market || desk.busy || feeUnavailable ||
           (ready && (unresolved || (!needsFeeConsent && draft.kind === 'market' && stale)))}>
         {desk.busy ? '处理中…' : !connected ? demo ? '启动模拟交易' : '连接钱包' : !ready ? '授权交易' : unresolved ? '等待订单确认'
-          : feeUnavailable ? '费率暂不可用' : needsFeeConsent ? '确认服务费' : draft.reduceOnly ? '提交只减仓单' : '提交' + side + '单'}
+          : feeUnavailable ? '费率暂不可用' : needsFeeConsent ? '确认服务费' : draft.reduceOnly ? '提交只减仓单' : mobile ? (draft.side === 'buy' ? '买入开多' : '卖出开空') : '提交' + side + '单'}
       </Button>
       {desk.notice && <Alert key={desk.notice.kind + ':' + desk.notice.text} className="notice" role="status" type={desk.notice.kind} title={desk.notice.text} showIcon />}
       {desk.pending.map(item => <Alert className="notice" type="info" showIcon key={item.id}
         title={`${item.symbol} · ${item.type === 'order' ? '下单' : '撤单'} · ${item.missing ? '链上未查到结果' : '待确认'}`}
         action={item.missing ? <Button onClick={() => desk.clearMissing(item.id)}>关闭提示</Button> : undefined} />)}
-      <dl className="ticket-summary" aria-label="订单预览">
-        <div><dt title="当前仓位的强平价">强平价格</dt><dd>{desk.accountFresh && position?.liquidationPx ? priceText(position.liquidationPx) + ' ' + quote : 'N/A'}</dd></div>
-        <div><dt>订单价值</dt><dd>{quoteAmount(value)}</dd></div>
-        <div><dt title="按订单价值除以当前杠杆估算">所需保证金</dt><dd>{quoteAmount(margin)}</dd></div>
-        {draft.kind === 'market' && <div><dt title="按可成交盘口估算，实际成交价格可能变化">滑点</dt>
-          <dd className="ticket-slippage">预估 {draft.size ? percentText(slippage) : '0%'} / 上限 {percentText(Number(draft.slippage))}</dd></div>}
-        <div><dt title={market?.dex ? '此市场的实际费率按市场规则与报价币计算，当前为参考费率' : '费率按吃单 / 挂单顺序显示'}>{demo ? '模拟费率' : '费用'}</dt><dd>{feeText}</dd></div>
-        {previewFee !== null && !demo && <div><dt title="按实际成交金额收取，未成交部分免收">Sprout 服务费</dt><dd>{serviceFeeText}
-          {estimatedFee && <> · 约 {estimatedFee.lt('0.000001') ? '< 0.000001' : numberText(estimatedFee.toFixed(), 6)} {quote}</>}
-        </dd></div>}
-      </dl>
+      {mobile ? <details className="phone-order-preview"><summary>订单预览</summary>{preview}</details> : preview}
     </Form>
     </ConfigProvider>
     {feeDialog && feeDialog === desk.feeScope && desk.serviceFee && <Suspense fallback={null}><ServiceFeeModal title="确认 Sprout 服务费" className="service-fee-dialog" open

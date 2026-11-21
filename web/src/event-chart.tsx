@@ -20,9 +20,9 @@ function addMovingAverages(chart: IChartWidgetApi) {
     chart.createStudy('Moving Average', true, false, { length }, { 'plot.color': color, 'plot.linewidth': 1 })));
 }
 
-export function EventChart({ symbol, enabled, unavailable, positions, now, marker, onClearMarker }: {
+export function EventChart({ symbol, enabled, unavailable, positions, now, marker, onClearMarker, active = true }: {
   symbol: EventSymbol; enabled: boolean; unavailable: boolean; positions: readonly EventOrder[]; now: number;
-  marker?: EventOrder; onClearMarker: () => void;
+  active?: boolean; marker?: EventOrder; onClearMarker: () => void;
 }) {
   const replay = marker?.outcome !== 'open' ? marker : undefined;
   const cutoff = replay && Date.parse(replay.expiresAt);
@@ -83,7 +83,7 @@ export function EventChart({ symbol, enabled, unavailable, positions, now, marke
     };
   }, [replay, symbol]);
 
-  return <section id="event-contract-chart" className="panel chart-panel events-price-panel mobile-section-target" tabIndex={-1} aria-label={symbol + ' 事件行情'}>
+  return <section id="event-contract-chart" className="panel chart-panel events-price-panel" tabIndex={-1} aria-label={symbol + ' 事件行情'}>
     <header className="panel-head">
       <h2><CandlestickChart size={17} aria-hidden />价格走势</h2>
       <span className="chart-provider">TradingView</span>
@@ -94,7 +94,7 @@ export function EventChart({ symbol, enabled, unavailable, positions, now, marke
       <Button type="text" onClick={onClearMarker}>{replay ? '返回实时行情' : '关闭定位'}</Button>
     </div>}
     {unavailable ? <div className="chart-wrap"><EmptyState title="暂无开放标的" variant="chart" /></div> :
-      <TradingChart symbol={enabled ? eventTicker(symbol) : undefined} active loading={!enabled}
+      <TradingChart symbol={enabled ? eventTicker(symbol) : undefined} active={active} loading={!enabled}
         createFeed={createFeed} volume={false} allowPageScroll compactOnMobile initialize={addMovingAverages} decorate={decorate} />}
   </section>;
 }

@@ -33,8 +33,8 @@ const TapeRow = memo(function TapeRow({ trade, digits }: { trade: TapeTrade; dig
   </div>;
 });
 
-export function OrderBook({ symbol, base, quote, mode, feed, sizeDecimals = 4, onPrice }: {
-  symbol?: SymbolName; base: string; quote: string; mode: Mode; feed: MarketFeed; sizeDecimals?: number; onPrice: (price: string) => void;
+export function OrderBook({ symbol, base, quote, mode, feed, sizeDecimals = 4, mobile, onPrice }: {
+  symbol?: SymbolName; base: string; quote: string; mode: Mode; feed: MarketFeed; sizeDecimals?: number; mobile?: boolean; onPrice: (price: string) => void;
 }) {
   const [tab, setTab] = useState('book');
   const [view, setView] = useState<BookView>('stacked');
@@ -56,12 +56,13 @@ export function OrderBook({ symbol, base, quote, mode, feed, sizeDecimals = 4, o
   const activePrecision = precisionOptions.find(option => option.value === precision);
   const grouped = activePrecision && activePrecision.value !== 'raw' ? activePrecision : undefined;
   const visibleSide = view === 'bids' ? 0 : view === 'asks' ? 1 : undefined;
-  useDepthRecovery(feed, symbol, mode === 'mainnet' && tab === 'book' && !grouped && !stale && bookHasGap(book, visibleRows, visibleSide));
+  useDepthRecovery(feed, symbol, mode === 'mainnet' && tab === 'book' && !grouped && !stale && bookHasGap(book, mobile ? 6 : visibleRows, visibleSide));
   const liveGroup = useLiveGroupedBook(mode, symbol, tab === 'book' ? grouped?.value : undefined);
+  const rowLimit = mobile ? 6 : visibleRows;
   const levels = grouped && mode !== 'demo' ? liveGroup?.book?.levels : book?.levels;
   const hasDepth = Boolean(levels && (visibleSide === undefined ? levels[0].length || levels[1].length : levels[visibleSide].length));
-  const bids = (grouped && mode === 'demo' && levels ? groupDemoLevels(levels[0], grouped.step, false) : levels?.[0])?.slice(0, visibleRows) ?? [];
-  const asks = (grouped && mode === 'demo' && levels ? groupDemoLevels(levels[1], grouped.step, true) : levels?.[1])?.slice(0, visibleRows) ?? [];
+  const bids = (grouped && mode === 'demo' && levels ? groupDemoLevels(levels[0], grouped.step, false) : levels?.[0])?.slice(0, rowLimit) ?? [];
+  const asks = (grouped && mode === 'demo' && levels ? groupDemoLevels(levels[1], grouped.step, true) : levels?.[1])?.slice(0, rowLimit) ?? [];
   const groupStatus = grouped && mode !== 'demo' && !liveGroup?.book
     ? liveGroup?.failed ? '聚合盘口暂不可用' : '正在加载聚合盘口'
     : undefined;
@@ -105,7 +106,7 @@ export function OrderBook({ symbol, base, quote, mode, feed, sizeDecimals = 4, o
         title={cached ? '最近一次全量快照 · 填入限价单价格' : '填入限价单价格'}>
         <i className="depth-fill" style={{ width: (cumulative / max * 100) + '%' }} />
         <span>{priceText(level.px)}</span><span>{numberText(size, displayedDigits)}</span>
-        <span>{numberText(displayedTotal, displayedDigits)}</span>
+        {!mobile && <span>{numberText(displayedTotal, displayedDigits)}</span>}
       </button>;
     });
     return <div className="depth-slot" ref={reversed ? undefined : depthSlot}>
@@ -120,6 +121,14 @@ export function OrderBook({ symbol, base, quote, mode, feed, sizeDecimals = 4, o
   const priceHeader = <div className="depth-label"><span>价格 ({quote})</span><span title={unitHint}>数量 ({unit})</span><span title={unitHint}>累计 ({unit})</span></div>;
   const mid = <div className="book-mid"><strong className={priceClass}>{priceText(price)}</strong>
     <span>价差 <b>{numberText(spread, Math.max(priceDigits(bestBid), priceDigits(bestAsk)))}</b></span></div>;
+
+  if (mobile) return <section className="phone-book" aria-label="盘口">
+    <h2>盘口</h2>
+    <div className="depth-label"><span>价格</span><span>数量</span></div>
+    {hasDepth && renderSide('asks')}
+    <div className="book-mid"><strong className={priceClass}>{priceText(price)}</strong></div>
+    {hasDepth ? renderSide('bids') : <p className="muted">{stale ? '等待盘口数据' : '暂无盘口挂单'}</p>}
+  </section>;
 
   const body = tab === 'book' ? <>
       <div className="depth-toolbar">

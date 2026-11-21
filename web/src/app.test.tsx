@@ -111,27 +111,43 @@ describe('trading desk', () => {
     expect(host.querySelector('a[aria-label="事件合约"]')?.getAttribute('href')).toBe('/events');
   });
 
-  it('moves the active mobile shortcut with each section jump', async () => {
+  it('switches mobile trade screens, fills the limit price and returns to close a position', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query.includes('(max-width: 767px)') || query === '(prefers-reduced-motion: reduce)',
       addEventListener() {},
       removeEventListener() {},
     }));
-    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
-    await load('mainnet');
-    const shortcuts = host.querySelector<HTMLElement>('.trading-shortcuts')!;
-    const active = () => shortcuts.querySelector('[aria-current=location]')?.textContent;
-    expect(active()).toBe('图表');
+    vi.stubGlobal('scrollTo', vi.fn());
+    await load('demo');
+    const desk = host.querySelector<HTMLElement>('#phone-trade-desk')!;
+    const chart = host.querySelector<HTMLElement>('#phone-trade-chart')!;
+    const views = () => host.querySelector<HTMLElement>('.phone-view-tabs')!;
+    expect(desk.hidden).toBe(false);
+    expect(chart.hidden).toBe(true);
+    await click('启动模拟交易', desk);
+    await input('数量', '0.001');
+    await click('买入开多', desk);
+    expect(desk.textContent).toContain('模拟成交 · 0.001 BTC');
 
-    for (const [label, id] of [['持仓', 'portfolio'], ['下单', 'order'], ['盘口', 'book'], ['图表', 'chart']] as const) {
-      const section = host.querySelector<HTMLElement>('#mobile-trade-' + id)!;
-      const scrollIntoView = vi.fn();
-      Object.assign(section, { scrollIntoView });
-      await click(label, shortcuts);
-      expect(active()).toBe(label);
-      expect(document.activeElement).toBe(section);
-      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
-    }
+    const showPositions = desk.querySelector<HTMLButtonElement>('.phone-desk-links button')!;
+    await act(async () => { showPositions.click(); });
+    await act(async () => { await import('./account-table'); });
+    expect(desk.hidden).toBe(true);
+    expect(host.querySelector('h1')?.textContent).toBe('持仓');
+    await click('平仓', host.querySelector<HTMLElement>('#portfolio')!);
+    expect(desk.hidden).toBe(false);
+    expect((desk.querySelector<HTMLInputElement>('input[aria-label="数量"]'))?.value).toBe('0.001');
+    expect(desk.querySelector<HTMLInputElement>('input[type=checkbox]')?.checked).toBe(true);
+    await click('提交只减仓单', desk);
+
+    await click('图表', views());
+    expect(desk.hidden).toBe(true);
+    expect(chart.hidden).toBe(false);
+    expect(views().querySelector('[aria-pressed=true]')?.textContent).toBe('图表');
+    await click('交易', views());
+    const level = desk.querySelector<HTMLButtonElement>('.phone-book .bids')!;
+    await act(async () => { level.click(); });
+    expect(desk.querySelector<HTMLInputElement>('input[aria-label="价格"]')?.value).toBe('63000');
   });
 
   it('defaults to market and lets a zero-balance user adjust a percentage and inspect leverage', async () => {

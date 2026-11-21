@@ -64,7 +64,8 @@ function button(text: string) {
   return result;
 }
 
-it.each(['mainnet', 'testnet'] as const)('shows the payout and retries a lost acknowledgement on %s', async mode => {
+it.each([['mainnet', false], ['testnet', false], ['mainnet', true]] as const)(
+  'shows the payout and retries a lost acknowledgement on %s (mobile %s)', async (mode, mobile) => {
   const now = new Date().toISOString();
   const markets: EventMarkets = {
     revision: 1, enabled: true, maxOpen: 3, source: 'fixture', serverTime: now,
@@ -105,16 +106,28 @@ it.each(['mainnet', 'testnet'] as const)('shows the payout and retries a lost ac
     return Response.json({ items: [] });
   }));
 
-  await act(async () => root.render(<EventContracts mode={mode} owner={owner} getProvider={() => undefined} onConnect={() => {}} />));
+  vi.stubGlobal('scrollTo', vi.fn());
+  await act(async () => root.render(<EventContracts mobile={mobile} mode={mode} owner={owner} getProvider={() => undefined} onConnect={() => {}} />));
   const field = host.querySelector<HTMLInputElement>('section[aria-label="事件合约下单"] input[placeholder="输入金额"]');
   expect(field).toBeTruthy();
   const chart = host.querySelector('[aria-label="BTC 事件行情"]');
   expect(chart?.classList.contains('chart-panel')).toBe(true);
   expect(chart?.querySelector('.chart-host')).toBeTruthy();
-  expect(chart?.nextElementSibling?.querySelector('.order-panel')).toBeTruthy();
-  expect(chart?.nextElementSibling?.querySelector('[aria-label="模拟资金"]')).toBeTruthy();
-  const history = host.querySelector('[aria-label="事件订单和资金流水"]');
-  expect(history?.querySelector('.events-records-empty')?.textContent).toContain('暂无持仓');
+  const quotePane = host.querySelector<HTMLElement>('#phone-event-quote');
+  const mobileTab = (tab: 'quote' | 'history') => host.querySelector<HTMLButtonElement>('button[aria-controls="phone-event-' + tab + '"]')!;
+  const historySection = () => host.querySelector('[aria-label="事件订单和资金流水"]');
+  if (mobile) {
+    expect(chart?.nextElementSibling?.classList.contains('phone-event-order')).toBe(true);
+    expect(quotePane?.hidden).toBe(false);
+    expect(historySection()).toBeNull();
+    await act(async () => mobileTab('history').click());
+    expect(quotePane?.hidden).toBe(true);
+  } else {
+    expect(chart?.nextElementSibling?.querySelector('.order-panel')).toBeTruthy();
+    expect(chart?.nextElementSibling?.querySelector('[aria-label="模拟资金"]')).toBeTruthy();
+  }
+  expect(historySection()?.querySelector('.events-records-empty')?.textContent).toContain('暂无持仓');
+  if (mobile) await act(async () => mobileTab('quote').click());
   const side = (name: string) => Array.from(host.querySelectorAll('.side-toggle label'))
     .find(label => label.textContent?.includes(name))?.querySelector('input')!;
   const payout = () => Array.from(host.querySelectorAll('.ticket-summary dt'))
@@ -125,6 +138,14 @@ it.each(['mainnet', 'testnet'] as const)('shows the payout and retries a lost ac
   });
   expect(field?.value).toBe('50');
   expect(payout()).toBe('90');
+  expect(attempts).toHaveLength(0);
+  if (mobile) {
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    await act(async () => mobileTab('history').click());
+    await act(async () => mobileTab('quote').click());
+    expect(field?.value).toBe('50');
+    expect(payout()).toBe('90');
+  }
   await act(async () => side('买涨').click());
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, '100');
@@ -139,14 +160,20 @@ it.each(['mainnet', 'testnet'] as const)('shows the payout and retries a lost ac
   expect(attempts[0]?.body).toEqual({ symbol: 'BTC', seconds: 300, direction: 'up', amount: '100', revision: 1 });
   expect(document.body.querySelector('.event-toast')?.textContent).toContain('订单 #17 已受理');
   expect(host.querySelector('.events-shell > .ant-alert')).toBeNull();
-  const position = history?.querySelector('[aria-label="BTC/USD 持仓 #17"]');
+  if (mobile) await act(async () => mobileTab('history').click());
+  const position = historySection()?.querySelector('[aria-label="BTC/USD 持仓 #17"]');
   expect(position?.textContent).toContain('85.00 USDC');
   expect(position?.textContent).toContain('60,000.00');
   expect(position?.textContent).toContain('行情延迟');
   expect(position?.querySelector('[title="17"]')?.textContent).toContain('#17');
-  await act(async () => history?.querySelector<HTMLButtonElement>('[aria-label="在图表上查看订单 #17"]')?.click());
+  await act(async () => historySection()?.querySelector<HTMLButtonElement>('[aria-label="在图表上查看订单 #17"]')?.click());
   expect(chart?.querySelector('.events-chart-marker')?.textContent).toContain('订单 #17');
-  expect(position?.closest('[data-selected="true"]')).toBeTruthy();
+  if (mobile) {
+    expect(quotePane?.hidden).toBe(false);
+    await act(async () => mobileTab('history').click());
+  }
+  const history = historySection();
+  expect(history?.querySelector('[data-selected="true"]')).toBeTruthy();
   const closed = Array.from(history?.querySelectorAll<HTMLElement>('[role=tab]') ?? []).find(tab => tab.textContent === '历史订单');
   await act(async () => closed?.click());
   const summary = history?.querySelector<HTMLElement>('.event-settlement-summary');

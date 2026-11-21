@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEventHandler } from 'react';
+import { useEffect, useState, type MouseEventHandler, type ReactNode } from 'react';
 import { Alert, Button, Segmented, Table, Tag, type TableColumnsType } from 'antd';
 import Decimal from 'decimal.js';
 import { ArrowRight, ChevronLeft, ChevronRight, EyeOff, Timer, Wallet } from 'lucide-react';
@@ -9,13 +9,15 @@ import {
   eventErrorText, eventOutcomes, eventRequest, readEventHistory, type EventAccount, type EventHistoryItems, type EventHistoryView,
   type EventLedger, type EventOrder, type EventOrderTotals,
 } from './event-contracts-api';
-import { eventLedgerColumns, eventRecordTime } from './event-history';
+import { EventLedgerList, eventLedgerColumns, eventRecordTime } from './event-history';
 import { useEventWalletSession, verifyEventWallet, walletNeedsVerification } from './event-wallet-session';
+import { MobileRecord } from './mobile-terminal';
 import type { FundingProvider } from './funding';
 import { numberText, pollWhenVisible, priceText } from './market';
 import type { Address, LiveMode } from './types';
 
 type Props = {
+  mobile?: boolean;
   mode: LiveMode;
   owner?: Address;
   getProvider: FundingProvider;
@@ -26,7 +28,7 @@ type Props = {
   followPageLink: MouseEventHandler<HTMLElement>;
 };
 
-export default function AccountEvents({ mode, owner, getProvider, onConnect, canConnect, hidden, revision, followPageLink }: Props) {
+export default function AccountEvents({ mobile, mode, owner, getProvider, onConnect, canConnect, hidden, revision, followPageLink }: Props) {
   const [verified, setVerified] = useEventWalletSession(mode, owner);
   const [signing, setSigning] = useState(false);
   const [error, setError] = useState<string>();
@@ -57,11 +59,11 @@ export default function AccountEvents({ mode, owner, getProvider, onConnect, can
         {error && <Alert type="error" title={error} showIcon />}
         <EmptyState icon={Wallet} title="签名验证钱包后查看事件合约账户"
           action={<Button loading={signing} onClick={() => void sign()}>签名验证钱包</Button>} />
-      </> : <EventAccountData owner={owner} revision={revision} setVerified={setVerified} />}
+      </> : <EventAccountData mobile={mobile} owner={owner} revision={revision} setVerified={setVerified} />}
   </section>;
 }
 
-function EventAccountData({ owner, revision, setVerified }: { owner: Address; revision: number; setVerified: (value: false) => void }) {
+function EventAccountData({ mobile, owner, revision, setVerified }: { mobile?: boolean; owner: Address; revision: number; setVerified: (value: false) => void }) {
   const [account, setAccount] = useState<EventAccount>();
   const [totals, setTotals] = useState<EventOrderTotals>();
   const [balanceError, setBalanceError] = useState<string>();
@@ -105,7 +107,7 @@ function EventAccountData({ owner, revision, setVerified }: { owner: Address; re
     <div className="account-event-records-toolbar">
       <Segmented aria-label="事件合约记录" options={[...options]} value={view} onChange={setView} />
     </div>
-    <EventRecords key={view} owner={owner} revision={revision} view={view} setVerified={setVerified} />
+    <EventRecords mobile={mobile} key={view} owner={owner} revision={revision} view={view} setVerified={setVerified} />
   </>;
 }
 
@@ -142,8 +144,8 @@ const settledColumns: TableColumnsType<EventOrder> = [
 const emptyTitles = { open: '暂无事件持仓', closed: '暂无事件历史订单', ledger: '暂无模拟资金流水' };
 const table = { size: 'small', className: 'account-table', pagination: false, rowKey: 'id', scroll: { x: 'max-content' } } as const;
 
-function EventRecords({ owner, revision, view, setVerified }: {
-  owner: Address; revision: number; view: EventHistoryView; setVerified: (value: false) => void;
+function EventRecords({ mobile, owner, revision, view, setVerified }: {
+  mobile?: boolean; owner: Address; revision: number; view: EventHistoryView; setVerified: (value: false) => void;
 }) {
   const [pages, setPages] = useState(['']);
   const cursor = pages.at(-1) ?? '';
@@ -168,10 +170,28 @@ function EventRecords({ owner, revision, view, setVerified }: {
   const next = items?.data.nextCursor;
   return <>
     {current.error && <Alert type="error" title={current.error} showIcon />}
-    {items?.kind === 'ledger' && <Table<EventLedger> {...table} columns={eventLedgerColumns}
-      dataSource={items.data.items} locale={{ emptyText: empty }} />}
-    {items?.kind === 'orders' && <Table<EventOrder> {...table} columns={view === 'open' ? positionColumns : settledColumns}
-      dataSource={items.data.items} locale={{ emptyText: empty }} />}
+    {mobile ? <>
+      {items?.data.items.length === 0 && empty}
+      {items?.kind === 'ledger' && items.data.items.length > 0 && <EventLedgerList entries={items.data.items} />}
+      {items?.kind === 'orders' && <div className="phone-records">{items.data.items.map(order =>
+        <MobileRecord key={order.id} title={order.symbol + '/USD'} status={<Tag color={order.outcome === 'win' ? 'success'
+          : order.outcome === 'loss' ? 'error' : undefined}>{eventOutcomes[order.outcome]}</Tag>}
+          fields={[
+            ['订单', '#' + order.id], ['方向', order.direction === 'up' ? '买涨' : '买跌'],
+            ['本金', assetText(order.stake) + ' USDC'], ['开仓价', priceText(order.entryPrice)],
+            ['开仓时间', eventRecordTime(order.acceptedAt)], ['到期时间', eventRecordTime(order.expiresAt)],
+            ...(view === 'closed' ? [
+              ['到期价', priceText(order.closePrice)],
+              ['净盈亏', order.payout === undefined ? '—' : <NetAmount value={new Decimal(order.payout).minus(order.stake)} />],
+              ['结算时间', order.settledAt ? eventRecordTime(order.settledAt) : '—'],
+            ] satisfies [string, ReactNode][] : []),
+          ]} />)}</div>}
+    </> : <>
+      {items?.kind === 'ledger' && <Table<EventLedger> {...table} columns={eventLedgerColumns}
+        dataSource={items.data.items} locale={{ emptyText: empty }} />}
+      {items?.kind === 'orders' && <Table<EventOrder> {...table} columns={view === 'open' ? positionColumns : settledColumns}
+        dataSource={items.data.items} locale={{ emptyText: empty }} />}
+    </>}
     {(next || pages.length > 1) && <div className="account-event-pagination">
       <span>第 {pages.length} 页</span>
       <Button disabled={pages.length < 2} onClick={() => setPages(previous => previous.slice(0, -1))}

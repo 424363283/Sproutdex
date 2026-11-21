@@ -34,6 +34,25 @@ export const eventLedgerColumns: TableColumnsType<EventLedger> = [
   </div>) },
 ];
 
+export function EventLedgerList({ entries }: { entries: EventLedger[] }) {
+  return <ul className="event-ledger-list" aria-label="资金流水明细">
+    {entries.map(entry => <li key={entry.id} className="event-ledger-entry">
+      <header>
+        <div><strong>{ledgerKinds[entry.kind] ?? entry.kind}</strong>
+          {entry.orderId && <OrderId id={entry.orderId} />}
+        </div>
+        <time dateTime={entry.createdAt}>{eventRecordTime(entry.createdAt)}</time>
+      </header>
+      <ul className="event-ledger-postings" aria-label="资金变动">
+        {entry.postings.map((posting, index) => <li key={index}>
+          <span>{accounts[posting.from] ?? posting.from} → {accounts[posting.to] ?? posting.to}</span>
+          <strong>{usdc(posting.amount)}</strong>
+        </li>)}
+      </ul>
+    </li>)}
+  </ul>;
+}
+
 type Props = {
   view: EventHistoryView;
   items?: EventHistoryItems;
@@ -71,22 +90,7 @@ export function EventHistory({
     </ul> : empty;
   } else if (view === 'ledger') {
     content = verified && items?.kind === 'ledger' && items.data.items.length
-      ? <ul className="event-ledger-list" aria-label="资金流水明细">
-        {items.data.items.map(entry => <li key={entry.id} className="event-ledger-entry">
-          <header>
-            <div><strong>{ledgerKinds[entry.kind] ?? entry.kind}</strong>
-              {entry.orderId && <OrderId id={entry.orderId} />}
-            </div>
-            <time dateTime={entry.createdAt}>{eventRecordTime(entry.createdAt)}</time>
-          </header>
-          <ul className="event-ledger-postings" aria-label="资金变动">
-            {entry.postings.map((posting, index) => <li key={index}>
-              <span>{accounts[posting.from] ?? posting.from} → {accounts[posting.to] ?? posting.to}</span>
-              <strong>{usdc(posting.amount)}</strong>
-            </li>)}
-          </ul>
-        </li>)}
-      </ul> : empty;
+      ? <EventLedgerList entries={items.data.items} /> : empty;
   } else {
     content = orders.length ? <ul className="event-settlements" aria-label="历史订单列表">
       {orders.map(order => <SettlementCard key={order.id} order={order}
@@ -94,7 +98,7 @@ export function EventHistory({
     </ul> : empty;
   }
 
-  return <section id="event-history" className="panel history-panel events-history mobile-section-target" tabIndex={-1} aria-label="事件订单和资金流水">
+  return <section id="event-history" className="panel history-panel events-history" tabIndex={-1} aria-label="事件订单和资金流水">
     <Tabs activeKey={view} onChange={key => onNavigate(key as EventHistoryView)} tabBarGutter={4}
       className="view-tabs portfolio-tabs"
       items={tabs.map(({ key, label, icon: Icon }) => ({

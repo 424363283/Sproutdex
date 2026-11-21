@@ -65,12 +65,12 @@ function chartTheme(style: CSSStyleDeclaration) {
 const volumeColors = { 'volume.color.0': '#a94b65', 'volume.color.1': '#2d927a', 'volume.transparency': 50 };
 const studiesOverrides = Object.fromEntries(Object.entries(volumeColors).map(([key, value]) => ['volume.' + key, value]));
 
-type ChartProps = { market?: Market; markets: Market[]; stream: CandleStream; mode: Mode; catalogLoading: boolean; mobile?: boolean };
+type ChartProps = { market?: Market; markets: Market[]; stream: CandleStream; mode: Mode; catalogLoading: boolean; mobile?: boolean; visible?: boolean };
 const FundingChart = lazy(() => import('./funding-chart'));
 
 export const PriceChart = memo(function PriceChart(props: ChartProps) {
   return <ChartPanel id="chart-panel" label="行情图表" draggable={!props.mobile}
-    renderPrice={active => <PerpetualChart {...props} active={active} />}
+    renderPrice={active => <PerpetualChart {...props} active={active && props.visible !== false} />}
     renderFunding={() => <Suspense fallback={<EmptyState className="chart-suspense" variant="chart" title="正在加载资金费" loading />}>
       <FundingChart key={props.market?.symbol} symbol={props.market?.symbol} mode={props.mode} />
     </Suspense>} />;
@@ -171,7 +171,7 @@ export function TradingChart({ symbol, active, loading, createFeed, volume = tru
         container, datafeed: feed.datafeed, library_path: libraryPath, custom_css_url: '/vector-chart.css',
         symbol: initial, interval: interval.current, autosize: true, locale: 'zh',
         theme: 'dark', timezone: 'Asia/Shanghai', toolbar_bg: background,
-        custom_font_family: rootStyle.getPropertyValue('--ui-font').trim(),
+        custom_font_family: compact ? 'system-ui' : rootStyle.getPropertyValue('--ui-font').trim(),
         overrides: displayOverrides, settings_overrides: displayOverrides, studies_overrides: studiesOverrides,
         loading_screen: { backgroundColor: background, foregroundColor: up },
         disabled_features: [

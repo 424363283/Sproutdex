@@ -1,205 +1,303 @@
 @media (max-width: 767px), (max-width: 950px) and (max-height: 500px) and (pointer: coarse) {
   :root {
-    --mobile-nav-height: 54px;
-    --mobile-nav-space: calc(var(--mobile-nav-height) + env(safe-area-inset-bottom));
-    --mobile-toolbar-height: 44px;
+    --phone-nav-space: calc(53px + env(safe-area-inset-bottom));
   }
 
-  html:has(.terminal-layout) { scroll-padding-block-end: var(--mobile-nav-space); }
+  html:has(.terminal-layout) { scroll-padding-block-end: var(--phone-nav-space); }
+
   .terminal-layout.ant-layout {
+    --phone-gutter: 12px;
+    --phone-surface: #0d131b;
     --type-caption: .6875rem;
     --type-control: .75rem;
     --type-title: .8125rem;
+    --ui-font: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+    --numeric-font: var(--ui-font);
     padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
-    padding-block-end: var(--mobile-nav-space);
+    padding-block-end: var(--phone-nav-space);
+    font-family: var(--ui-font);
+    background: var(--phone-surface);
   }
-  .terminal-layout .masthead.ant-layout-header { padding-block-start: env(safe-area-inset-top); }
-  .terminal-layout.ant-layout .header-inner { min-height: 50px; padding-inline: 10px; gap: 8px; }
-  .terminal-layout .brand { min-height: 44px; gap: 6px; }
-  .terminal-layout .brand-mark { width: 28px; height: 28px; }
+  .terminal-layout.account-layout.ant-layout { background: var(--phone-surface); }
+  .terminal-layout .masthead.ant-layout-header {
+    min-height: auto; padding-block-start: env(safe-area-inset-top);
+    border: 0; background: var(--phone-surface);
+  }
+  .terminal-layout.ant-layout .header-inner { min-height: 46px; padding-inline: var(--phone-gutter); gap: 6px; }
+  .terminal-layout .brand { min-height: 44px; gap: 5px; }
+  .terminal-layout .brand-mark { width: 23px; height: 23px; }
   .terminal-layout .brand-word strong { font-size: .9375rem; }
-  .terminal-layout .wallet-wrap { gap: 6px; }
-  .terminal-layout .notice-trigger.ant-btn { width: 44px; height: 44px; }
+  .terminal-layout .wallet-wrap { gap: 4px; }
+  .terminal-layout .notice-trigger.ant-btn { width: 44px; height: 44px; padding: 0; border: 0; background: transparent; box-shadow: none; }
   .terminal-layout .wallet-button.ant-btn {
-    min-height: 44px; padding-inline: 9px; gap: 5px; font-size: var(--type-caption); white-space: nowrap;
+    min-height: 44px; padding-inline: 8px; gap: 4px; font-size: var(--type-caption);
+    border: 0; background: var(--accent-surface); color: var(--accent-strong);
   }
   .terminal-layout .wallet-button .ant-btn-icon { display: inline-flex; }
+  .terminal-layout[data-keyboard-open] .terminal-nav { visibility: hidden; }
 
   .terminal-nav.nav {
     position: fixed; z-index: 30; inset: auto 0 0;
-    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px;
-    min-height: var(--mobile-nav-space);
-    padding: 3px max(8px, env(safe-area-inset-right)) calc(3px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
-    border-block-start: 1px solid var(--line); background: var(--panel);
-    box-shadow: 0 -5px 16px #05090e44;
+    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px;
+    min-height: var(--phone-nav-space);
+    padding: 2px max(8px, env(safe-area-inset-right)) calc(2px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    border-block-start: 1px solid var(--line); background: var(--phone-surface);
   }
   .terminal-nav.nav a {
-    display: flex; flex-direction: column; gap: 1px; align-self: stretch;
+    display: flex; flex-direction: column; gap: 3px; align-self: stretch;
     min-width: 0; min-height: 44px; padding: 2px;
-    border: 0; border-radius: 10px; background: transparent;
-    color: var(--muted); font-size: var(--type-caption); line-height: 1.25;
+    border: 0; background: transparent;
+    color: var(--muted); font-size: var(--type-caption); line-height: 1.15;
   }
-  .terminal-nav.nav a[aria-current=page] { color: var(--accent-strong); font-weight: 700; }
-  .terminal-nav.nav a svg {
-    box-sizing: content-box; width: 17px; height: 17px;
-    padding: 3px 13px; border-radius: 999px;
-  }
-  .terminal-nav.nav a[aria-current=page] svg { background: var(--accent-selected); }
+  .terminal-nav.nav a svg { width: 19px; height: 19px; }
+  .terminal-nav.nav a[aria-current=page] { color: var(--accent-strong); font-weight: 650; }
   .terminal-nav.nav a:focus-visible { outline-offset: -3px; }
-  .terminal-nav.nav a:active { background: var(--accent-surface); }
 
-  .terminal#trade {
-    --terminal-inset: 7px; --ui-padding: 9px; --panel-gap: 5px;
-    --workspace-title-height: 40px; --panel-radius: 8px;
-    padding-block-start: 6px;
+  .phone-screen {
+    --ui-padding: 8px;
+    --panel-radius: 7px;
+    --phone-control: #17212c;
+    min-width: 0; font-size: var(--type-control);
   }
-  .trading-shortcuts {
-    position: sticky; z-index: 20; top: env(safe-area-inset-top);
-    display: flex; min-height: var(--mobile-toolbar-height);
-    background: var(--panel); box-shadow: inset 0 -1px var(--line);
-    border-radius: 8px 8px 0 0;
+  .phone-screen > [hidden] { display: none; }
+  .phone-screen .ant-btn { font-size: var(--type-control); }
+  .phone-screen :is(input.ant-input, textarea.ant-input) { font-size: 1rem; }
+  .phone-market-header {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    min-height: 58px; padding: 1px var(--phone-gutter) 3px;
   }
-  .trading-shortcuts button {
-    position: relative;
-    display: flex; flex: 1 0 0; justify-content: center; align-items: center; gap: 4px;
-    min-height: 44px; min-width: 0; padding: 0 4px;
-    border: 0; border-radius: 8px 8px 0 0; background: transparent;
-    color: var(--muted); white-space: nowrap; font-size: var(--type-control); font-weight: 600;
+  .phone-market-header .market-trigger.ant-btn {
+    min-width: 0; min-height: 44px; gap: 7px; border: 0;
+    padding-inline: 0 4px; color: var(--text); background: transparent;
   }
-  .trading-shortcuts button[aria-current=location] { color: var(--accent-strong); background: var(--accent-surface); }
-  .trading-shortcuts button[aria-current=location]::after {
-    position: absolute; inset-block-end: 0; inset-inline: 0; margin-inline: auto;
-    width: 28px; height: 2px; border-radius: 2px 2px 0 0; background: var(--accent); content: '';
+  .phone-market-header .market-trigger .token { width: 22px; height: 22px; }
+  .phone-market-header .market-trigger-leverage { display: none; }
+  .phone-market-header .market-name { gap: 2px; max-width: 29vw; }
+  .phone-market-header .market-name strong { font: 650 .9375rem/1.15 var(--ui-font); }
+  .phone-market-header .market-name small { font-size: var(--type-caption); }
+  .phone-market-header .market-trigger > svg { width: 14px; padding: 0; }
+  .phone-quote { flex: none; display: grid; justify-items: end; gap: 1px; }
+  .phone-quote strong, .phone-market-header .market-metric dd {
+    color: var(--text); font: 670 1.375rem/1.1 var(--numeric-font); letter-spacing: -.025em;
   }
-  .trading-shortcuts button:active { background: var(--accent-selected); }
-  .trading-shortcuts button:focus-visible { outline-offset: -3px; }
-  .terminal-layout .workspace .mobile-section-target {
-    scroll-margin-block-start: calc(env(safe-area-inset-top) + var(--mobile-toolbar-height) + var(--panel-gap));
+  .phone-quote small { font-size: var(--type-caption); }
+  .phone-view-tabs {
+    display: flex; gap: 18px; min-height: 44px; padding-inline: var(--phone-gutter);
+    border-block-end: 1px solid var(--line);
   }
-  .mobile-section-target:focus-visible { outline-offset: -2px; }
+  .phone-view-tabs button {
+    position: relative; min-width: 54px; min-height: 44px; padding: 0 5px;
+    border: 0; background: transparent; color: var(--muted); font-weight: 600;
+  }
+  .phone-view-tabs button[aria-pressed=true] { color: var(--text); }
+  .phone-view-tabs button[aria-pressed=true]::after {
+    content: ''; position: absolute; inset: auto 4px -1px; height: 2px; border-radius: 1px; background: var(--accent);
+  }
+  .phone-back-bar, .phone-account-heading {
+    display: flex; align-items: center; gap: 6px; min-height: 44px;
+    padding-inline: var(--phone-gutter); border-block-end: 1px solid var(--line);
+  }
+  .phone-back-bar button {
+    display: grid; place-items: center; width: 44px; height: 44px; margin-inline-start: -10px;
+    border: 0; background: transparent; color: var(--text);
+  }
+  .phone-back-bar h1, .phone-account-heading h1 { font-size: 1rem; font-weight: 680; }
+  .phone-screen :focus-visible { outline-offset: -2px; }
 
-  .mobile-workspace-shell, .mobile-workspace {
-    display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--panel-gap);
+  .phone-desk {
+    display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 11px;
+    padding: 10px var(--phone-gutter) 4px; align-items: start;
   }
-  .mobile-workspace [data-workspace-panel=chart] { height: clamp(255px, 43dvh, 435px); }
-  .mobile-workspace [data-workspace-panel=portfolio] { height: 520px; }
-  .mobile-workspace [data-workspace-panel=book] { height: 470px; }
-  .mobile-workspace .order-rail, .mobile-workspace .ticket { height: auto; overflow: visible; }
-  .mobile-workspace .workspace-grip { display: none; }
-  .mobile-workspace .workspace-drag-handle { cursor: auto; touch-action: auto; }
-  .mobile-workspace .order-panel { overflow: visible; }
-  .mobile-workspace .ticket-settings { flex-wrap: wrap; justify-content: flex-end; }
-  .mobile-workspace :is(.ticket .ant-segmented-item-label, .ticket .quantity-field, .ticket .action-primary.ant-btn,
-    .equity-actions .ant-btn) { min-height: 44px; }
-  .mobile-workspace .ticket :is(.quantity-input, input.ant-input) { font-size: 1rem; }
-  .mobile-workspace .ticket .ant-segmented-item-label { font-size: var(--type-control); }
-  .mobile-workspace .order-panel .leverage-trigger { min-height: 36px; }
-  .mobile-workspace .trade-switch .ant-segmented-item-label { display: grid; place-items: center; }
+  .phone-desk > section { min-width: 0; }
+  .phone-perp-ticket .ticket { gap: 6px; padding: 0; overflow: visible; }
+  .phone-perp-ticket .ticket-balances dd { white-space: nowrap; }
+  .phone-perp-ticket .ticket :is(.ant-select.phone-order-type, .leverage-trigger, .field, .quantity-field, .action-primary) {
+    min-width: 0; min-height: 44px;
+  }
+  .phone-perp-ticket .leverage-trigger { align-self: stretch; justify-content: space-between; }
+  .phone-perp-ticket :is(.phone-order-type, .quantity-unit) { font-size: var(--type-control); }
+  .phone-perp-ticket .quantity-field { gap: 3px; padding-inline: 6px 2px; }
+  .phone-perp-ticket .ticket :is(.quantity-input.ant-input, .ticket-percent input.ant-input) { font-size: 1rem; }
+  .phone-perp-ticket .quantity-field > label { font-size: var(--type-caption); }
+  .phone-perp-ticket .quantity-unit { min-width: 42px; }
+  .phone-perp-ticket .ticket-percent { min-height: 36px; }
+  .phone-perp-ticket .ticket-sizing { grid-template-columns: minmax(0, 1fr) 55px; gap: 6px; }
+  .phone-perp-ticket .ticket-options { gap: 1px 6px; }
+  .phone-perp-ticket .ticket-options .ant-checkbox-wrapper { font-size: var(--type-caption); min-height: 32px; align-items: center; }
+  .phone-perp-ticket .ticket .notice { padding: 7px; }
+  .phone-perp-ticket .ticket-summary dd { overflow-wrap: anywhere; }
+  .phone-perp-ticket .trade-switch.side-toggle {
+    padding: 0; border: 0; border-radius: 7px; background: var(--phone-control);
+  }
+  .phone-screen .ticket .action-primary.ant-btn.submit {
+    --action-top: var(--accent);
+    --action-bottom: var(--accent);
+    border-radius: 7px; box-shadow: none;
+  }
+  .phone-screen .ticket[data-side=sell] .action-primary.ant-btn.submit {
+    --action-top: #ef8697;
+    --action-bottom: #ef8697;
+  }
+  .phone-perp-ticket .trade-switch .ant-segmented-item-label,
+  .phone-event-order .trade-switch .ant-segmented-item-label { min-height: 44px; padding-inline: 4px; font-size: var(--type-control); }
+  .phone-order-preview > summary, .phone-event-funds > summary {
+    display: list-item; min-height: 44px; align-content: center;
+    color: var(--soft); cursor: pointer; font-size: var(--type-control);
+  }
 
-  .terminal.events-shell {
-    --ui-padding: 9px; --panel-gap: 5px; --workspace-title-height: 42px; --panel-radius: 8px;
-    --type-control: .75rem;
-    padding-block: 6px 8px; padding-inline: 7px;
+  .phone-book { --book-row-height: 25px; --ui-padding: 3px; }
+  .phone-book h2 { padding: 4px 3px 7px; font-size: var(--type-control); font-weight: 650; }
+  .phone-book :is(.depth-label, .depth-row) { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+  .phone-book .depth-label { min-height: 20px; }
+  .phone-book .depth-side { position: static; height: auto; overflow: visible; }
+  .phone-book .depth-row > span { overflow: hidden; text-overflow: ellipsis; }
+  .phone-book .book-mid { padding-block: 8px; background: transparent; border: 0; }
+  .phone-book .book-mid strong { font: 680 1.05rem/1.1 var(--numeric-font); }
+  .phone-book > p { padding-inline: 3px; font-size: var(--type-caption); }
+  .phone-desk-links {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-inline: var(--phone-gutter);
+    border-block: 1px solid var(--line);
   }
-  .events-shell .panel-head h2 { font-size: var(--type-title); gap: 5px; }
-  .events-shell .panel-head h2 svg { width: 14px; height: 14px; }
-  .events-shell .events-price-panel .panel-head { min-height: 34px; }
-  .events-shell .events-price-panel .chart-provider { font-size: .625rem; }
-  .events-shell .event-market-cards { gap: 6px; padding-block: 5px; }
-  .events-shell .event-market-card { min-width: 112px; min-height: 44px; gap: 6px; padding: 4px 7px; border-radius: 7px; }
-  .events-shell .event-market-card .token,
-  .events-shell .events-market-select .market-trigger .token { width: 23px; height: 23px; }
-  .events-shell .event-market-card-detail strong { font-size: var(--type-control); }
-  .events-shell .event-market-card-detail small { font-size: var(--type-caption); }
-  .events-shell .events-heading { padding-block: 2px 7px; row-gap: 3px; }
-  .events-shell .events-market-select .market-trigger { min-height: 44px; }
-  .events-shell .events-market-select .market-name strong { font-size: var(--type-title); }
-  .events-shell .events-market-select .market-name small { font-size: var(--type-caption); }
-  .events-shell .events-heading .market-metric dd { font-size: 1.05rem; }
-  .events-shell .events-heading-rates div { gap: 4px; padding: 3px 5px; }
-  .events-shell .events-heading-rates dd { font-size: var(--type-control); }
-  .events-shell .events-mode-tag { padding-block: 3px; }
-  .events-shell .events-heading .events-quick-order.ant-btn { display: none; }
-  .events-shell .events-heading .events-market-meta { padding-inline-end: 0; }
-  .events-shell .events-grid {
-    --events-history-preview: clamp(126px, 19dvh, 160px);
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: clamp(190px, var(--events-chart-room), min(48dvh, 405px)) var(--events-history-height) auto;
-    grid-template-areas: "chart" "history" "rail";
-    reading-flow: grid-rows;
+  .phone-desk-links button {
+    display: flex; align-items: center; gap: 4px; min-height: 44px; padding: 4px 6px;
+    border: 0; background: transparent; color: var(--text);
   }
-  .events-shell .events-ticket-actions .ant-btn { min-height: 42px; font-size: var(--type-control); }
-  .events-shell .ticket, .events-shell .event-equity-summary { gap: 8px; }
-  .events-shell .events-ticket-section { gap: 6px; }
-  .events-shell .events-periods, .events-shell .events-presets { gap: 4px; }
-  .events-shell .events-period { display: grid; align-items: center; min-height: 44px; }
-  .events-shell .events-period > span { min-height: 32px; }
-  .events-shell .events-presets .ant-btn, .events-shell .side-toggle .ant-segmented-item-label { min-height: 40px; }
-  .events-shell .ticket-summary > div { padding: 6px 8px; }
-  .events-shell .ticket-summary dd { font-size: var(--type-title); }
-  .events-shell .ticket-summary .events-preview-rate dd { font-size: var(--type-control); }
+  .phone-desk-links button + button { border-inline-start: 1px solid var(--line); }
+  .phone-desk-links button span { color: var(--muted); margin-inline-start: auto; }
+  .phone-trade-chart { min-height: 300px; }
+  .phone-trade-chart .chart-panel { height: clamp(310px, calc(100dvh - 230px), 700px); }
+  .phone-trade-chart .chart-tabs,
+  .phone-trade-chart .chart-tabs :is(.ant-tabs-body-holder, .ant-tabs-body, .ant-tabs-content-active) {
+    display: flex; flex: 1; flex-direction: column; min-height: 0;
+  }
 
-  .terminal-layout :is(.events-history, .mobile-workspace .history-panel) .portfolio-tabs.ant-tabs > .ant-tabs-nav { height: 44px; }
-  .terminal-layout :is(.events-history, .mobile-workspace .history-panel) .portfolio-tab { min-height: 28px; padding-inline: 6px; font-size: var(--type-control); }
-  .events-shell :is(.event-positions, .event-settlements, .event-ledger-list) { gap: 7px; padding-block: 8px; }
-  .events-shell .event-position-content { padding: 8px; gap: 7px 10px; }
-  .events-shell .event-position-market-heading .token { width: 24px; height: 24px; }
-  .events-shell .event-position-market-heading h3 { font-size: var(--type-title); }
-  .events-shell .event-position-expiry > strong { font-size: 1.1rem; }
-  .events-shell .event-position-quotes { padding: 6px 8px; }
-  .events-history .events-records-empty.empty-state {
-    --empty-icon-size: 28px;
-    min-height: 74px; gap: 6px; padding-block: 8px;
+  .phone-events.events-shell {
+    --ui-font: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+    --numeric-font: var(--ui-font);
+    --panel: var(--phone-surface);
+    --panel-radius: 7px;
   }
-  .events-history .events-records-empty .empty-state-icon svg { width: 15px; height: 15px; }
-  .terminal-layout .history-panel .empty-state-copy { font-size: var(--type-control); }
-  .terminal-layout .history-panel .empty-state-action .ant-btn { min-height: 40px; padding-inline: 8px; font-size: var(--type-control); }
-
-  .account-layout.ant-layout { --account-gutter: 9px; }
-  .account-layout .account-center {
-    --account-padding: 11px; --account-radius: 12px;
-    min-width: 0; padding-block: 14px 20px; gap: 9px;
+  .phone-event-symbol { display: flex; min-width: 0; align-items: center; gap: 6px; }
+  .phone-event-symbol .events-market-select { flex: 1 1 auto; min-width: 0; width: auto; gap: 4px; }
+  .phone-event-symbol .market-name { min-width: 0; }
+  .phone-event-symbol .event-favorite.ant-btn { width: 28px; min-height: 44px; }
+  .phone-event-symbol .events-mode-tag { gap: 4px; padding: 2px 5px; font-size: var(--type-caption); }
+  .phone-events .phone-market-header .market-metric { flex: none; text-align: end; }
+  .phone-events .phone-market-header .market-metric dd { font-size: clamp(1.1rem, 5.65vw, 1.4rem); }
+  .phone-events .phone-market-header .market-metric small { white-space: nowrap; }
+  .phone-events .events-price-panel {
+    height: clamp(128px, calc(100dvh - 610px), 290px);
+    border: 0; border-radius: 0; background: var(--phone-surface); box-shadow: none;
   }
-  .account-layout .account-page-title { gap: 6px 10px; margin: 0; }
-  .account-layout .account-page-title h1 { font-size: 1.375rem; }
-  .account-layout :is(.account-overview-grid, .account-hero-content) { gap: 9px; }
-  .account-layout .account-hero { min-height: 200px; }
-  .account-layout .account-wallet-mark { width: 34px; height: 34px; border-radius: 8px; }
-  .account-layout .account-wallet-mark img { width: 24px; height: 24px; }
-  .account-layout :is(.account-wallet-copy, .account-performance-head, .account-details) h2 { font-size: var(--type-title); }
-  .account-layout .account-net-number { font-size: 1.75rem; }
-  .account-layout :is(.account-performance-head, .account-funding-actions) { gap: 6px; }
-  .account-layout .account-page-actions .ant-btn,
-  .account-layout .account-funding-actions .ant-btn { font-size: var(--type-control); border-radius: 8px; }
-  .account-layout .account-page-actions .ant-btn,
-  .account-layout .account-funding-actions .ant-btn { min-height: 44px; }
-  .account-layout .account-page-actions .ant-btn-icon-only { width: 44px; }
-  .account-layout .account-event-records-toolbar .ant-segmented-item-label { min-height: 40px; }
-  .account-layout .account-details .ant-tabs-tab { min-height: 44px; }
+  .phone-events .events-price-panel > .panel-head { display: none; }
+  .phone-events .events-chart-marker { padding-inline: var(--phone-gutter); }
+  .phone-event-order { padding: 0 var(--phone-gutter); border-block-start: 1px solid var(--line); }
+  .phone-event-tools { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+  .phone-event-tools > span { font-size: var(--type-title); font-weight: 650; }
+  .phone-events .phone-event-tools .ant-btn { min-height: 44px; padding-inline: 0; }
+  .phone-events .phone-event-order .ticket { gap: 5px; padding: 0; }
+  .phone-events .phone-event-order .side-toggle { padding: 0; border: none; background: var(--phone-control); }
+  .phone-events .phone-event-order .events-ticket-section { gap: 4px; }
+  .phone-events .phone-event-order .events-periods { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+  .phone-event-order .events-period {
+    display: grid; place-items: center; min-height: 44px; color: var(--soft);
+  }
+  .phone-event-order .events-period > span { width: 100%; min-height: 30px; font-size: var(--type-control); }
+  .phone-event-order .ticket-balances { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; }
+  .phone-events .phone-event-order .field.ant-input-affix-wrapper { min-height: 44px; }
+  .phone-event-order .events-presets .ant-btn { min-height: 32px; }
+  .phone-events .phone-event-order .ticket-summary {
+    grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;
+    padding: 4px 0; border: 0; border-radius: 0; background: transparent;
+  }
+  .phone-events .phone-event-order .ticket-summary > div { grid-column: auto; grid-template-columns: 1fr; gap: 1px; padding: 0; background: none; }
+  .phone-events .phone-event-order .ticket-summary dd { font-size: var(--type-title); }
+  .phone-events .phone-event-order :is(.action-primary.submit, .events-funding-entry) { min-height: 44px; border-radius: 7px; }
+  .phone-events .phone-event-order .ticket > .events-ticket-note:last-child { font-size: var(--type-caption); }
+  .phone-event-funds { margin: 3px var(--phone-gutter) 8px; border-block-start: 1px solid var(--line); }
 
-  :is(.wallet-dialog, .sprout-funding-modal, .events-modal) .ant-modal-close {
+  .phone-events .events-history { border: 0; border-radius: 0; }
+  .phone-events .events-history .ant-tabs-nav { min-height: 44px; }
+  .phone-events .events-history .portfolio-tab { padding-inline: 6px; font-size: var(--type-control); }
+  .phone-events :is(.event-positions, .event-settlements, .event-ledger-list) { gap: 6px; padding: 8px var(--phone-gutter); }
+  .phone-events .event-position {
+    border: 0; border-block-end: 1px solid var(--line); border-radius: 0; background: transparent; box-shadow: none;
+  }
+  .phone-events .event-position[data-selected] { border-block-end-color: var(--accent-border); }
+  .phone-events .event-position-content {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "identity expiry" "quotes quotes" "values locate";
+    min-height: 0; padding: 6px 0 9px; gap: 5px 8px;
+  }
+  .phone-events .event-position-market-heading .token { width: 23px; height: 23px; }
+  .phone-events .event-position-market-heading h3 { font-size: var(--type-title); }
+  .phone-events .event-position-expiry > strong { font-size: 1rem; }
+  .phone-events .event-position-quotes { padding: 5px 0; border: 0; border-radius: 0; background: transparent; }
+  .phone-events .event-position-values { gap: 5px 7px; }
+  .phone-events .event-position-locate.ant-btn { width: auto; min-height: 44px; padding-inline: 6px; }
+  .phone-screen .empty-state { --empty-icon-size: 30px; min-height: 94px; background-color: var(--phone-surface); }
+  .phone-screen .empty-state-copy { font-size: var(--type-control); }
+  .phone-screen .empty-state-action .ant-btn { min-height: 44px; }
+
+  .phone-records { display: grid; }
+  .phone-record { padding: 9px var(--phone-gutter); border-block-end: 1px solid var(--line); }
+  .phone-record header { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-block-end: 7px; }
+  .phone-record header strong { font-size: var(--type-title); overflow-wrap: anywhere; }
+  .phone-record header :is(span, time) { margin: 0; }
+  .phone-record dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 9px; }
+  .phone-record dt { color: var(--muted); font-size: var(--type-caption); }
+  .phone-record dd { overflow-wrap: anywhere; font-weight: 550; }
+  .phone-record footer { display: flex; justify-content: end; }
+  .phone-record footer .ant-btn { min-height: 44px; }
+
+  .phone-account-heading { justify-content: space-between; border: 0; }
+  .phone-account-heading .ant-btn, .phone-wallet-line .ant-btn, .phone-equity-label .ant-btn { min-width: 44px; height: 44px; }
+  .phone-account-summary { margin-inline: var(--phone-gutter); border-block-end: 1px solid var(--line); padding-block-end: 12px; }
+  .phone-wallet-line, .phone-equity-label { display: flex; gap: 6px; align-items: center; min-height: 44px; }
+  .phone-wallet-line.ant-btn { padding-inline: 0; color: var(--text); }
+  .phone-equity-label { color: var(--muted); }
+  .phone-equity-value { font: 680 1.5rem/1.15 var(--numeric-font); letter-spacing: -.025em; }
+  .phone-equity-value small { font-size: var(--type-control); color: var(--muted); letter-spacing: 0; }
+  .phone-account-funding { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-block-start: 12px; }
+  .phone-account-funding .ant-btn { min-height: 44px; border-radius: 7px; }
+  .phone-account-menu { padding-inline: var(--phone-gutter); }
+  .phone-account-menu button {
+    display: flex; align-items: center; gap: 8px; width: 100%; min-height: 46px; padding: 0 2px;
+    border: 0; border-block-end: 1px solid var(--line); background: transparent; color: var(--text); text-align: start;
+  }
+  .phone-account-menu button svg:last-child { margin-inline-start: auto; color: var(--muted); }
+  .phone-account-detail :is(.account-detail-toolbar, .account-events, .account-funding-ledger-heading, .account-performance) {
+    padding: 8px var(--phone-gutter);
+  }
+  .phone-account-detail .account-events-heading h3 { font-size: var(--type-title); }
+  .phone-account-detail .account-event-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .phone-account-detail .account-event-stats > :last-child { grid-column: 1 / -1; }
+  .phone-account-detail :is(.account-event-records-toolbar, .account-detail-toolbar) .ant-segmented-item-label { min-height: 44px; align-content: center; font-size: var(--type-control); }
+  .phone-account-detail .account-section-icon { display: none; }
+  .phone-account-detail .account-chart-surface { min-width: 0; }
+  .phone-account-detail .account-events .phone-record { padding-inline: 0; }
+  .phone-account-detail .event-ledger-list { padding-inline: 0; }
+
+  :is(.wallet-dialog, .sprout-funding-modal, .events-modal, .leverage-modal) .ant-modal-close {
     width: 44px; height: 44px; top: 4px; inset-inline-end: 4px;
   }
   :is(.wallet-dialog, .events-modal) .ant-modal-header { padding-inline-end: 48px; }
-  :is(.wallet-dialog, .sprout-funding-modal, .events-modal) .ant-modal-container {
+  :is(.wallet-dialog, .sprout-funding-modal, .events-modal, .leverage-modal) .ant-modal-title { font-size: 1rem; }
+  :is(.wallet-dialog, .sprout-funding-modal, .events-modal, .leverage-modal) .ant-modal-container {
     max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     display: flex; flex-direction: column;
   }
-  :is(.wallet-dialog, .sprout-funding-modal, .events-modal) .ant-modal-body {
+  :is(.wallet-dialog, .sprout-funding-modal, .events-modal, .leverage-modal) .ant-modal-body {
     min-height: 0; overflow-y: auto; overscroll-behavior: contain;
   }
+  :is(.sprout-funding-modal, .events-modal, .leverage-modal) input.ant-input { font-size: 1rem; }
   .notice-drawer .ant-drawer-header { padding-block-start: max(12px, env(safe-area-inset-top)); }
   .notice-drawer .ant-drawer-body { padding-block-end: max(12px, env(safe-area-inset-bottom)); }
 }
 
-@media (max-width: 767px) {
-  .terminal.events-shell .events-heading {
-    grid-template-columns: minmax(0, 1fr) 42%; grid-template-areas: "picker price" "meta meta";
-  }
-  .terminal.events-shell .events-market-meta { grid-area: meta; }
-  .terminal.events-shell .events-heading .market-metric { padding: 0; border: 0; text-align: end; }
-  .terminal.events-shell .events-heading .market-metric dt { justify-content: end; }
-}
-@media (max-width: 380px) {
+@media (max-width: 355px) {
   .terminal-layout .header-inner .market-mode { display: none; }
+  .phone-desk { gap: 6px; }
+  .phone-events .phone-event-order .events-periods { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .phone-event-symbol .event-favorite { display: none; }
 }

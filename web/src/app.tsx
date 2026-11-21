@@ -27,7 +27,8 @@ import { EmptyState } from './empty-state';
 import { SproutIndicator } from './sprout-loading';
 import { eventRequest, type EventMarkets } from './event-contracts-api';
 import { useTerminalNavigation } from './terminal-navigation';
-import { useMobileTerminal } from './mobile-terminal';
+import { useMobileKeyboard, useMobileTerminal } from './mobile-terminal';
+import { MobileTrade, type MobileTradeView } from './mobile-trade';
 
 const WalletDialog = lazy(() => import('./wallet-dialog').then(({ WalletDialog }) => ({ default: WalletDialog })));
 const AccountCenter = lazy(() => import('./account-center'));
@@ -108,6 +109,8 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
   const { markets, mode, loading } = catalog;
   const { page, followPageLink } = useTerminalNavigation();
   const mobile = useMobileTerminal();
+  const keyboardOpen = useMobileKeyboard(mobile);
+  const [mobileView, setMobileView] = useState<MobileTradeView>('trade');
   const accountPage = page === 'account';
   const eventPage = page === 'events';
   const tradePage = page === 'trade';
@@ -149,12 +152,21 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
     setDraft(freshDraft);
   }, [current]);
 
+  useEffect(() => { if (!tradePage) setMobileView('trade'); }, [tradePage]);
+
+  function selectMobileView(view: MobileTradeView) {
+    if (view === mobileView) return;
+    setMobileView(view);
+    window.scrollTo(0, 0);
+  }
+
   function prepareClose(position: Position) {
     const target = markets.find(item => item.symbol === position.coin);
     if (!target) return;
     setSelection(target.symbol);
     const short = position.szi.startsWith('-');
     setDraft({ ...freshDraft, kind: 'market', side: short ? 'buy' : 'sell', size: short ? position.szi.slice(1) : position.szi, reduceOnly: true });
+    if (mobile) { selectMobileView('trade'); return; }
     document.getElementById('order-form')?.scrollIntoView({ behavior: motion ? 'smooth' : 'instant', block: 'nearest' });
   }
 
@@ -193,7 +205,16 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
     {connected ? address : live ? '连接钱包' : '启动模拟交易'}{connected && <ChevronDown size={13} />}
   </Button>;
 
-  return <Layout className={accountPage ? 'terminal-layout account-layout' : 'terminal-layout'}>
+  const picker = <MarketPicker mode={mode} market={market} markets={markets} loading={loading} onSelect={select} />;
+  const chart = <PriceChart mobile={mobile} visible={!mobile || mobileView === 'chart'} market={market} markets={markets} stream={candleStream} mode={mode} catalogLoading={loading} />;
+  const book = <OrderBook key={'book-' + current} mobile={mobile} symbol={current} base={market ? marketBase(market) : '—'} quote={quote}
+    mode={mode} feed={feed} sizeDecimals={market?.szDecimals} onPrice={price => setDraft(old => ({ ...old, price, kind: 'limit' }))} />;
+  const ticket = <Ticket key={'ticket-' + current} mobile={mobile} market={market} mode={mode} desk={desk} onConnect={openWallet}
+    draft={draft} setDraft={setDraft} feed={feed} />;
+  const portfolio = <Portfolio desk={desk} mode={mode} markets={markets} onClose={prepareClose} onConnect={openWallet}
+    canConnect={canConnect} mobileTab={mobile && (mobileView === 'positions' || mobileView === 'orders') ? mobileView : undefined} />;
+
+  return <Layout className={'terminal-layout' + (accountPage ? ' account-layout' : '')} data-keyboard-open={keyboardOpen || undefined}>
     <Layout.Header className="masthead">
       <div className="header-inner">
         <a className="brand" href="/trade" onClick={followPageLink} aria-label="Sprout Perps · 永续交易">
@@ -202,13 +223,13 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
         </a>
         <nav className="nav terminal-nav" aria-label="交易导航">
           <a href="/trade" onClick={followPageLink} aria-label="永续交易" aria-current={tradePage ? 'page' : undefined}>
-            <CandlestickChart size={16} /><span>永续交易</span>
+            <CandlestickChart size={16} /><span>{mobile ? '永续' : '永续交易'}</span>
           </a>
           {live && (eventsAvailable || eventPage) && <a href="/events" onClick={followPageLink} aria-label="事件合约" aria-current={eventPage ? 'page' : undefined}>
-            <Timer size={16} /><span>事件合约</span>
+            <Timer size={16} /><span>{mobile ? '事件' : '事件合约'}</span>
           </a>}
           <a href="/account" onClick={followPageLink} aria-label="个人中心" aria-current={accountPage ? 'page' : undefined}>
-            <CircleUserRound size={16} /><span>个人中心</span>
+            <CircleUserRound size={16} /><span>{mobile ? '我的' : '个人中心'}</span>
           </a>
         </nav>
         <div className="wallet-wrap">
@@ -248,30 +269,25 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
       <SproutIndicator size={82} /><span>正在加载事件合约</span>
     </main>}>
       {live && !loading
-        ? <EventContracts key={desk.address ?? 'guest'} mode={mode} owner={desk.address} getProvider={desk.getFundingProvider} onConnect={openWallet} />
+        ? <EventContracts mobile={mobile} key={desk.address ?? 'guest'} mode={mode} owner={desk.address} getProvider={desk.getFundingProvider} onConnect={openWallet} />
         : <main className="sprout-page-loading"><span>{loading ? '正在连接交易服务' : '事件合约暂不可用'}</span></main>}
     </Suspense> : accountPage ? <Suspense fallback={<main className="sprout-page-loading" role="status">
       <SproutIndicator size={82} /><span>正在加载个人中心</span>
     </main>}>
-      <AccountCenter mode={mode} desk={desk} markets={markets} eventsAvailable={eventsAvailable}
+      <AccountCenter mobile={mobile} mode={mode} desk={desk} markets={markets} eventsAvailable={eventsAvailable}
         onConnect={openWallet} canConnect={canConnect} onFunding={openFunding} followPageLink={followPageLink} />
-    </Suspense> : <Layout.Content id="trade" className="terminal">
-      <MarketStrip feed={feed} symbol={current} quote={quote} motion={motion}
-        picker={<MarketPicker mode={mode} market={market} markets={markets} loading={loading} onSelect={select} />} />
-
-      <Workspace
-        mobile={mobile}
-        chart={<PriceChart mobile={mobile} market={market} markets={markets} stream={candleStream} mode={mode} catalogLoading={loading} />}
-        book={<OrderBook key={current} symbol={current} base={market ? marketBase(market) : '—'} quote={quote}
-          mode={mode} feed={feed} sizeDecimals={market?.szDecimals}
-          onPrice={price => setDraft(old => ({ ...old, price, kind: 'limit' }))} />}
+    </Suspense> : mobile ? <MobileTrade view={mobileView} onSelect={selectMobileView} picker={picker}
+      chart={chart} book={book} order={ticket} portfolio={portfolio} feed={feed} symbol={current}
+      positions={desk.accountFresh ? desk.account.positions.length : undefined}
+      orders={desk.accountFresh ? desk.account.orders.length : undefined} />
+    : <Layout.Content id="trade" className="terminal">
+      <MarketStrip feed={feed} symbol={current} quote={quote} motion={motion} picker={picker} />
+      <Workspace chart={chart} book={book} portfolio={portfolio}
         order={<aside className="order-rail" aria-label="下单与账户权益">
-          <Ticket key={current} market={market} mode={mode} desk={desk} onConnect={openWallet} draft={draft} setDraft={setDraft} feed={feed} />
+          {ticket}
           <AccountEquity key={desk.address ?? 'guest'} desk={desk} mode={mode} quote={quote} dex={market?.dex}
             markets={markets} onConnect={openWallet} onFunding={openFunding} />
-        </aside>}
-        portfolio={<Portfolio desk={desk} mode={mode} markets={markets} onClose={prepareClose}
-          onConnect={openWallet} canConnect={canConnect} />} />
+        </aside>} />
 
       <Layout.Footer className="statusbar">
         <MarketStatus feed={feed} symbol={current} />
