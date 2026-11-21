@@ -47,6 +47,14 @@ type Service struct{ db *sql.DB }
 func New(db *sql.DB) *Service { return &Service{db: db} }
 
 func Migrate(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS event_assets (symbol text PRIMARY KEY)`); err != nil {
+		return err
+	}
+	for _, asset := range eventAssets {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO event_assets(symbol) VALUES ($1) ON CONFLICT DO NOTHING`, asset.Symbol); err != nil {
+			return err
+		}
+	}
 	_, err := tx.ExecContext(ctx, schema)
 	return err
 }
@@ -91,11 +99,10 @@ func amount(value int64) string {
 
 func profit(stake int64, bps int) int64 { return stake * int64(bps) / 10000 }
 
-func symbolValid(symbol string) bool { return symbol == "BTC" || symbol == "ETH" }
-
 type Market struct {
 	Symbol        string `json:"symbol"`
 	Seconds       int    `json:"seconds"`
+	MaxOpen       int    `json:"maxOpen,omitempty"`
 	ProfitBps     int    `json:"profitBps"`
 	UpProfitBps   int    `json:"upProfitBps,omitempty"`
 	DownProfitBps int    `json:"downProfitBps,omitempty"`
@@ -116,9 +123,15 @@ func (m Market) rateFor(direction string) int {
 }
 
 type Rules struct {
-	Enabled bool     `json:"enabled"`
-	MaxOpen int      `json:"maxOpen"`
-	Markets []Market `json:"markets"`
+	Enabled         bool            `json:"enabled"`
+	MaxOpen         int             `json:"maxOpen,omitempty"`
+	MaxOpenBySymbol map[string]int  `json:"maxOpenBySymbol,omitempty"`
+	EnabledBySymbol map[string]bool `json:"enabledBySymbol"`
+	Markets         []Market        `json:"markets"`
+}
+
+func (r Rules) symbolEnabled(symbol string) bool {
+	return r.EnabledBySymbol == nil || r.EnabledBySymbol[symbol]
 }
 
 type Policy struct {
@@ -127,13 +140,18 @@ type Policy struct {
 }
 
 func (r Rules) valid() bool {
-	if r.MaxOpen < 1 || r.MaxOpen > 100 || len(r.Markets) != 8 {
+	legacy := len(r.MaxOpenBySymbol) == 0
+	if legacy && (!openLimitValid(r.MaxOpen) || r.EnabledBySymbol != nil) {
+		return false
+	}
+	if !legacy && r.MaxOpen != 0 {
 		return false
 	}
 	seen := make(map[string]bool, len(r.Markets))
+	symbols := make(map[string]bool, len(eventAssets))
 	for _, market := range r.Markets {
 		switch market.Seconds {
-		case 60, 180, 300, 600:
+		case 60, 180, 300, 600, 900, 1800, 3600:
 		default:
 			return false
 		}
@@ -141,15 +159,31 @@ func (r Rules) valid() bool {
 		maximum, maxOK := units(market.MaxAmount)
 		key := market.Symbol + strconv.Itoa(market.Seconds)
 		if !symbolValid(market.Symbol) || seen[key] || !minOK || !maxOK || minimum > maximum ||
+			(!legacy && !openLimitValid(r.MaxOpenBySymbol[market.Symbol])) ||
+			(legacy && market.MaxOpen != 0) || (!legacy && !openLimitValid(market.MaxOpen)) ||
 			market.ProfitBps < 1 || market.ProfitBps > 10000 ||
 			market.UpProfitBps < 0 || market.UpProfitBps > 10000 ||
 			market.DownProfitBps < 0 || market.DownProfitBps > 10000 {
 			return false
 		}
 		seen[key] = true
+		symbols[market.Symbol] = true
+	}
+	if legacy {
+		return len(symbols) == 2 && symbols["BTC"] && symbols["ETH"]
+	}
+	if len(symbols) != len(r.MaxOpenBySymbol) {
+		return false
+	}
+	for symbol := range r.EnabledBySymbol {
+		if !symbols[symbol] {
+			return false
+		}
 	}
 	return true
 }
+
+func openLimitValid(limit int) bool { return limit >= 1 && limit <= 100 }
 
 func policy(ctx context.Context, db queryer) (Policy, error) {
 	var result Policy
@@ -214,6 +248,7 @@ type Quote struct {
 
 type MarketState struct {
 	Policy
+	Assets     []Asset          `json:"assets"`
 	Source     string           `json:"source"`
 	ServerTime time.Time        `json:"serverTime"`
 	Quotes     map[string]Quote `json:"quotes"`
@@ -226,14 +261,15 @@ const currentPrice = `SELECT p.id, p.price, p.observed_at, p.feed_id FROM event_
 
 func (s *Service) Markets(ctx context.Context) (MarketState, error) {
 	current, err := policy(ctx, s.db)
-	result := MarketState{Policy: current, Source: Source, Quotes: map[string]Quote{}}
+	result := MarketState{Policy: current, Assets: eventAssets, Source: Source, Quotes: map[string]Quote{}}
 	if err != nil {
 		return result, err
 	}
 	if err := s.db.QueryRowContext(ctx, "SELECT clock_timestamp()").Scan(&result.ServerTime); err != nil {
 		return result, err
 	}
-	for _, symbol := range []string{"BTC", "ETH"} {
+	for _, asset := range eventAssets {
+		symbol := asset.Symbol
 		var quote Quote
 		err := s.db.QueryRowContext(ctx, "SELECT id::text, price::text, observed_at FROM ("+currentPrice+") p", symbol).
 			Scan(&quote.ID, &quote.Price, &quote.ObservedAt)
@@ -272,11 +308,12 @@ func userAccount(user int64, bucket string) string {
 }
 
 type Account struct {
-	Funding  string `json:"funding"`
-	Event    string `json:"event"`
-	Frozen   string `json:"frozen"`
-	Credited bool   `json:"credited"`
-	Open     int    `json:"open"`
+	Funding     string `json:"funding"`
+	Event       string `json:"event"`
+	Frozen      string `json:"frozen"`
+	Credited    bool   `json:"credited"`
+	Open        int    `json:"open"`
+	OrderPaused bool   `json:"orderPaused,omitempty"`
 }
 
 func (s *Service) Account(ctx context.Context, user int64) (Account, error) {
@@ -286,9 +323,9 @@ func (s *Service) Account(ctx context.Context, user int64) (Account, error) {
 		coalesce((SELECT balance FROM event_accounts WHERE account=$3),0),
 		coalesce((SELECT balance FROM event_accounts WHERE account=$4),0),
 		EXISTS(SELECT 1 FROM event_journals WHERE user_id=$1 AND kind='credit'),
-		(SELECT count(*) FROM event_orders WHERE user_id=$1 AND outcome IS NULL)`,
+		(SELECT count(*) FROM event_orders WHERE user_id=$1 AND outcome IS NULL), `+activeRiskSQL,
 		user, userAccount(user, "funding"), userAccount(user, "event"), userAccount(user, "frozen")).
-		Scan(&funding, &event, &frozen, &result.Credited, &result.Open)
+		Scan(&funding, &event, &frozen, &result.Credited, &result.Open, &result.OrderPaused)
 	result.Funding, result.Event, result.Frozen = amount(funding), amount(event), amount(frozen)
 	return result, err
 }

@@ -1,9 +1,8 @@
 import { Button, Table, Tabs, Typography, type TableColumnsType } from 'antd';
 import Decimal from 'decimal.js';
 import { ArrowDownRight, ArrowRight, ArrowUpRight, ChevronDown, ScanLine, Timer, Wallet } from 'lucide-react';
-import btcIcon from './coin-icons/btc.png';
-import ethIcon from './coin-icons/eth.png';
 import { EmptyState } from './empty-state';
+import { EventAssetIcon } from './event-asset-icon';
 import { eventCountdown, eventOutcomes, type EventLedger, type EventMarkets, type EventOrder, type EventPage, type EventQuote } from './event-contracts-api';
 import { priceText } from './market';
 
@@ -25,7 +24,6 @@ const shortDates = new Intl.DateTimeFormat('zh-CN', {
 const stamp = (value: string) => dates.format(new Date(value));
 const money = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
 const usdc = (value: string) => <>{money.format(Number(value))} <small className="muted">USDC</small></>;
-const marketIcons = { BTC: btcIcon, ETH: ethIcon };
 
 const tableProps = { className: 'trade-table', rowKey: 'id', size: 'small', pagination: false, scroll: { x: 'max-content' } } as const;
 const ledgerColumns: TableColumnsType<EventLedger> = [
@@ -127,12 +125,12 @@ function PositionCard({ order, quote, now, selected, onLocate }: {
     <article className="event-position-content" aria-label={order.symbol + '/USD 持仓 #' + order.id}>
       <header className="event-position-identity">
         <div className="event-position-market-heading">
-          <span className="token" data-coin={order.symbol.toLowerCase()}><img alt="" src={marketIcons[order.symbol]} /></span>
+          <EventAssetIcon symbol={order.symbol} />
           <h3>{order.symbol}<span>/USD</span></h3>
           <span className="event-position-side"><Direction size={13} aria-hidden />{upside ? '买涨' : '买跌'}</span>
         </div>
         <div className="event-position-meta">
-          <time dateTime={order.acceptedAt} title={'开仓时间 ' + stamp(order.acceptedAt)}>{times.format(new Date(order.acceptedAt))} 开仓</time>
+          <span><time dateTime={order.acceptedAt} title={'开仓时间 ' + stamp(order.acceptedAt)}>{times.format(new Date(order.acceptedAt))}</time> 开仓</span>
           <OrderId id={order.id} />
         </div>
       </header>
@@ -150,9 +148,9 @@ function PositionCard({ order, quote, now, selected, onLocate }: {
       <dl className="event-position-values">
         <div><dt>本金</dt><dd>{usdc(order.stake)}</dd></div>
         <div><dt title="猜对时的净盈利">预估盈利</dt><dd className="event-position-profit">+{usdc(order.profit)}</dd></div>
-        <div><dt>回报率</dt><dd>{(order.profitBps / 100).toFixed(2).replace(/0$/, '')}%</dd></div>
+        <div><dt>回报率</dt><dd className="positive">{(order.profitBps / 100).toFixed(2).replace(/0$/, '')}%</dd></div>
       </dl>
-      <div className="event-position-expiry" data-urgent={left > 0 && left <= 30000 || undefined}>
+      <div className="event-position-expiry" data-state={left === 0 ? 'settling' : left <= 10_000 ? 'urgent' : undefined}>
         <span><Timer size={13} aria-hidden />距到期</span>
         <strong>{eventCountdown(order.expiresAt, now)}</strong>
         <div className="event-position-progress" aria-hidden="true"><i style={{ transform: 'scaleX(' + remaining + ')' }} /></div>
@@ -175,7 +173,7 @@ function SettlementCard({ order, selected, onLocate }: {
     <details>
       <summary className="event-settlement-summary">
         <span className="event-settlement-market">
-          <span className="token" data-coin={order.symbol.toLowerCase()}><img alt="" src={marketIcons[order.symbol]} /></span>
+          <EventAssetIcon symbol={order.symbol} />
           <span>
             <strong>{order.symbol}/USD</strong>
             <span className="event-settlement-meta">

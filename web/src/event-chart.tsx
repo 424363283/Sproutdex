@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { Button } from 'antd';
 import type { EntityId, IChartWidgetApi } from '../public/charting_library/charting_library';
 import { ChartPanel, TradingChart, type ChartFeedFactory } from './chart';
+import { EmptyState } from './empty-state';
 import { createEventChartFeed, eventTicker } from './event-chart-feed';
 import type { EventOrder, EventSymbol } from './event-contracts-api';
 import { createEventPositionLines } from './event-position-lines';
@@ -18,8 +19,9 @@ function addMovingAverages(chart: IChartWidgetApi) {
     chart.createStudy('Moving Average', true, false, { length }, { 'plot.color': color, 'plot.linewidth': 1 })));
 }
 
-export function EventChart({ symbol, enabled, positions, now, marker, onClearMarker }: {
-  symbol: EventSymbol; enabled: boolean; positions: readonly EventOrder[]; now: number; marker?: EventOrder; onClearMarker: () => void;
+export function EventChart({ symbol, enabled, unavailable, positions, now, marker, onClearMarker }: {
+  symbol: EventSymbol; enabled: boolean; unavailable: boolean; positions: readonly EventOrder[]; now: number;
+  marker?: EventOrder; onClearMarker: () => void;
 }) {
   const replay = marker?.outcome !== 'open' ? marker : undefined;
   const cutoff = replay && Date.parse(replay.expiresAt);
@@ -86,7 +88,8 @@ export function EventChart({ symbol, enabled, positions, now, marker, onClearMar
         {marker.closePrice && <> · 到期价 {priceText(marker.closePrice)}</>}</span>
       <Button type="text" onClick={onClearMarker}>{replay ? '返回实时行情' : '关闭定位'}</Button>
     </div>}
-    <TradingChart symbol={enabled ? eventTicker(symbol) : undefined} active={active} loading={!enabled}
-      createFeed={createFeed} volume={false} allowPageScroll initialize={addMovingAverages} decorate={decorate} />
+    {unavailable ? <div className="chart-wrap"><EmptyState title="暂无开放标的" variant="chart" /></div> :
+      <TradingChart symbol={enabled ? eventTicker(symbol) : undefined} active={active} loading={!enabled}
+        createFeed={createFeed} volume={false} allowPageScroll initialize={addMovingAverages} decorate={decorate} />}
   </>} />;
 }

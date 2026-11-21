@@ -196,6 +196,10 @@ func TestEventMarketOrderLocksLatestOraclePrice(t *testing.T) {
 
 func TestEventOrderConcurrencyAndReplay(t *testing.T) {
 	db := eventTestDB(t)
+	// Exercise the global cap from policies published before per-market limits.
+	eventExec(t, db, `UPDATE event_rules SET settings = settings - 'maxOpenBySymbol' ||
+		jsonb_build_object('maxOpen', 3, 'markets', (SELECT jsonb_agg(market - 'maxOpen')
+		FROM jsonb_array_elements(settings->'markets') AS market)) WHERE revision=1`)
 	s := New(db)
 	ctx := context.Background()
 	credit, err := s.Credit(ctx, 1, "credit-first")
@@ -297,6 +301,143 @@ func TestEventOrderConcurrencyAndReplay(t *testing.T) {
 	account, err = s.Account(ctx, 2)
 	if err != nil || account.Event != "100" || account.Frozen != "0" || account.Open != 0 {
 		t.Fatalf("reserve shortage left partial order %+v, %v", account, err)
+	}
+	assertReconciled(t, db)
+}
+
+func TestEventOrderLimitsAreIndependentBySymbolAndDuration(t *testing.T) {
+	db := eventTestDB(t)
+	s := New(db)
+	ctx := context.Background()
+	current, err := policy(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current.MaxOpenBySymbol["BTC"] = 2
+	for i := range current.Markets {
+		if current.Markets[i].Seconds == 300 {
+			current.Markets[i].MaxOpen = 1
+		}
+	}
+	next, err := s.Publish(ctx, current.Revision, current.Rules, func(context.Context, *sql.Tx, int64) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Credit(ctx, 1, "scope-credit"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Transfer(ctx, 1, "scope-funding", "to_event", "500"); err != nil {
+		t.Fatal(err)
+	}
+	feed := eventFeed(t, db)
+	eventPrice(t, db, feed, "60000")
+	eventExec(t, db, `INSERT INTO event_prices(feed_id,symbol,price) VALUES ($1,'ETH',3500)`, feed)
+
+	for _, attempt := range []struct {
+		key, symbol, problem string
+		seconds              int
+	}{
+		{"btc-5-open", "BTC", "", 300},
+		{"btc-5-full", "BTC", "event_duration_order_limit", 300},
+		{"btc-60-open", "BTC", "", 3600},
+		{"btc-total-full", "BTC", "event_symbol_order_limit", 600},
+		{"eth-5-open", "ETH", "", 300},
+		{"eth-5-full", "ETH", "event_duration_order_limit", 300},
+		{"eth-60-unavailable", "ETH", "event_orders_paused", 3600},
+	} {
+		_, err := s.Order(ctx, 1, attempt.key, Intent{
+			Symbol: attempt.symbol, Seconds: attempt.seconds, Direction: "up", Amount: "5", Revision: next.Revision,
+		})
+		if attempt.problem != "" {
+			requireEventError(t, err, attempt.problem)
+		} else if err != nil {
+			t.Fatalf("%s: %v", attempt.key, err)
+		}
+	}
+	account, err := s.Account(ctx, 1)
+	if err != nil || account.Open != 3 || account.Frozen != "15" {
+		t.Fatalf("unexpected account %+v, %v", account, err)
+	}
+}
+
+func TestCommodityEventsCanBePausedWithoutInterruptingSettlement(t *testing.T) {
+	db := eventTestDB(t)
+	ctx := context.Background()
+	s := New(db)
+	// Recreate the two constraints from the schema in existing installations.
+	eventExec(t, db, `ALTER TABLE event_prices DROP CONSTRAINT event_prices_symbol_fkey,
+		ADD CHECK (symbol IN ('BTC', 'ETH'));
+		ALTER TABLE event_orders DROP CONSTRAINT event_orders_symbol_fkey,
+		ADD CHECK (symbol IN ('BTC', 'ETH'))`)
+	feed := eventFeed(t, db)
+	eventPrice(t, db, feed, "60000")
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err := Migrate(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	state, err := s.Markets(ctx)
+	if err != nil || state.Revision != 1 || state.Quotes["BTC"].Price != "60000" || len(state.Assets) != 5 {
+		t.Fatalf("existing policy or quotes changed: %+v, %v", state, err)
+	}
+	if _, err := s.Credit(ctx, 1, "commodity-credit"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Transfer(ctx, 1, "commodity-transfer", "to_event", "50"); err != nil {
+		t.Fatal(err)
+	}
+	settings := state.Rules
+	settings.EnabledBySymbol = map[string]bool{"BTC": true, "ETH": true, "GOLD": true, "SILVER": true, "CL": true}
+	for _, symbol := range []string{"GOLD", "SILVER", "CL"} {
+		settings.MaxOpenBySymbol[symbol] = 5
+		settings.Markets = append(settings.Markets, Market{Symbol: symbol, Seconds: 60, Enabled: true, MaxOpen: 2,
+			ProfitBps: 8500, MinAmount: "3", MaxAmount: "100"})
+	}
+	audit := func(context.Context, *sql.Tx, int64) error { return nil }
+	published, err := s.Publish(ctx, state.Revision, settings, audit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	intent := Intent{Symbol: "GOLD", Seconds: 60, Direction: "up", Amount: "5", Revision: published.Revision}
+	_, err = s.Order(ctx, 1, "commodity-order", intent)
+	requireEventError(t, err, "event_quote_unavailable")
+	eventExec(t, db, `INSERT INTO event_prices(feed_id,symbol,price) VALUES ($1,'GOLD',3520.7),($1,'SILVER',40.927),($1,'CL',83.623)`, feed)
+	state, err = s.Markets(ctx)
+	if err != nil || state.Quotes["SILVER"].Price != "40.927" || state.Quotes["CL"].Price != "83.623" {
+		t.Fatalf("commodity quotes %+v, %v", state.Quotes, err)
+	}
+	order, err := s.Order(ctx, 1, "commodity-order", intent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	published.EnabledBySymbol["GOLD"] = false
+	paused, err := s.Publish(ctx, published.Revision, published.Rules, audit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	intent.Revision = paused.Revision
+	_, err = s.Order(ctx, 1, "commodity-paused", intent)
+	requireEventError(t, err, "event_orders_paused")
+
+	expiry := time.Now().Add(-2 * time.Second).UTC().Truncate(time.Microsecond)
+	eventExec(t, db, "UPDATE event_orders SET accepted_at=$2,expires_at=$3,next_attempt_at=$3 WHERE id=$1", order.OrderID, expiry.Add(-time.Minute), expiry)
+	eventExec(t, db, `INSERT INTO event_prices(feed_id,symbol,price,observed_at) VALUES ($1,'GOLD',3521.1,$2),($1,'GOLD',3521.2,$3)`,
+		feed, expiry.Add(-time.Second), expiry.Add(time.Second))
+	if found, err := s.settleOne(ctx); err != nil || !found {
+		t.Fatalf("settle paused gold order, found=%v, err=%v", found, err)
+	}
+	page, err := s.Orders(ctx, 1, 0, "", "closed")
+	if err != nil || len(page.Items) != 1 || page.Items[0].Outcome != "win" || page.Items[0].Symbol != "GOLD" {
+		t.Fatalf("settled gold order %+v, %v", page, err)
+	}
+	if bars, err := s.Chart(ctx, "GOLD", 60, time.Time{}, 100); err != nil || len(bars) == 0 {
+		t.Fatalf("paused gold history %+v, %v", bars, err)
 	}
 	assertReconciled(t, db)
 }

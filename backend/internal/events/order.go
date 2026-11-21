@@ -42,6 +42,13 @@ func (s *Service) Order(ctx context.Context, user int64, key string, intent Inte
 		if intent.Revision != revision {
 			return 0, conflict("event_rules_changed")
 		}
+		var paused bool
+		if err := tx.QueryRowContext(ctx, "SELECT "+activeRiskSQL, user).Scan(&paused); err != nil {
+			return 0, err
+		}
+		if paused {
+			return 0, conflict("event_risk_paused")
+		}
 		current, err := policy(ctx, tx)
 		if err != nil {
 			return 0, err
@@ -53,7 +60,7 @@ func (s *Service) Order(ctx context.Context, user int64, key string, intent Inte
 				break
 			}
 		}
-		if !current.Enabled || !market.Enabled {
+		if !current.Enabled || !current.symbolEnabled(intent.Symbol) || !market.Enabled {
 			return 0, conflict("event_orders_paused")
 		}
 		minimum, _ := units(market.MinAmount)
@@ -61,13 +68,22 @@ func (s *Service) Order(ctx context.Context, user int64, key string, intent Inte
 		if stake < minimum || stake > maximum {
 			return 0, invalid("event_order_amount_out_of_range")
 		}
-		var open int
-		err = tx.QueryRowContext(ctx, "SELECT count(*) FROM event_orders WHERE user_id=$1 AND outcome IS NULL", user).Scan(&open)
+		var totalOpen, symbolOpen, durationOpen int
+		err = tx.QueryRowContext(ctx, `SELECT count(*), count(*) FILTER (WHERE symbol=$2),
+			count(*) FILTER (WHERE symbol=$2 AND expires_at=accepted_at+$3::integer*interval '1 second')
+			FROM event_orders WHERE user_id=$1 AND outcome IS NULL`, user, market.Symbol, market.Seconds).
+			Scan(&totalOpen, &symbolOpen, &durationOpen)
 		if err != nil {
 			return 0, err
 		}
-		if open >= current.MaxOpen {
+		if current.MaxOpen > 0 && totalOpen >= current.MaxOpen {
 			return 0, conflict("event_order_limit")
+		}
+		if limit := current.MaxOpenBySymbol[market.Symbol]; limit > 0 && symbolOpen >= limit {
+			return 0, conflict("event_symbol_order_limit")
+		}
+		if market.MaxOpen > 0 && durationOpen >= market.MaxOpen {
+			return 0, conflict("event_duration_order_limit")
 		}
 		var sample int64
 		var accepted time.Time
@@ -130,6 +146,10 @@ type Page[T any] struct {
 const pageSize = 50
 
 func (s *Service) Orders(ctx context.Context, user, before int64, lookup, status string) (Page[Order], error) {
+	return s.FilteredOrders(ctx, user, before, OrderFilter{Lookup: lookup, Status: status})
+}
+
+func (s *Service) FilteredOrders(ctx context.Context, user, before int64, filter OrderFilter) (Page[Order], error) {
 	page := Page[Order]{Items: make([]Order, 0)}
 	rows, err := s.db.QueryContext(ctx, `SELECT o.id::text, u.address, o.revision, o.symbol, o.direction,
 		o.stake, o.profit, o.profit_bps, entry.price::text, entry.observed_at, o.accepted_at, o.expires_at,
@@ -139,10 +159,8 @@ func (s *Service) Orders(ctx context.Context, user, before int64, lookup, status
 		JOIN event_prices entry ON entry.id=o.entry_sample
 		LEFT JOIN event_prices closing ON closing.id=o.close_sample
 		LEFT JOIN event_prices following ON following.id=o.next_sample
-		WHERE ($1::bigint=0 OR o.user_id=$1) AND ($2::bigint=0 OR o.id<$2)
-			AND ($4='' OR ($4='open' AND o.outcome IS NULL) OR ($4='closed' AND o.outcome IS NOT NULL))
-			AND ($3='' OR o.id::text=$3 OR u.address=$3)
-		ORDER BY o.id DESC LIMIT $5`, user, before, lookup, status, pageSize+1)
+		WHERE `+orderConditions+` AND ($5::bigint=0 OR o.user_id=$5) AND ($6::bigint=0 OR o.id<$6)
+		ORDER BY o.id DESC LIMIT $7`, append(filter.args(), user, before, pageSize+1)...)
 	if err != nil {
 		return page, err
 	}
@@ -305,7 +323,10 @@ func (s *Service) settleOne(ctx context.Context) (bool, error) {
 		_, err = tx.ExecContext(ctx, `UPDATE event_orders SET outcome=$2,payout=$3,close_sample=nullif($4::bigint,0),
 			next_sample=nullif($5::bigint,0),reason=$6,settled_at=clock_timestamp() WHERE id=$1`,
 			id, verdict, payout, closeID, nextID, reason)
-		return err
+		if err != nil || verdict != "win" {
+			return err
+		}
+		return applyRisk(ctx, tx, user)
 	})
 	return found, err
 }

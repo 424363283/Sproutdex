@@ -1,8 +1,8 @@
-import { lazy, StrictMode, Suspense, useEffect, useState, type CSSProperties } from 'react';
+import { lazy, StrictMode, Suspense, useEffect, useState, type CSSProperties, type MouseEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App as AntApp, Button, ConfigProvider, Result, Spin, Tag, theme, type ThemeConfig } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
-import { ClipboardList, History, LogOut, Mail, Megaphone, Settings2, ShieldCheck, Timer, UserRoundCog, UsersRound } from 'lucide-react';
+import { ChevronDown, ClipboardList, History, LogOut, Mail, Megaphone, Settings2, ShieldCheck, Timer, UserRoundCog, UsersRound } from 'lucide-react';
 import { RequestError, errorText, getSession, roleNames, submit, type Mode, type Staff } from './api';
 import { enrollmentToken, StaffEnrollmentView, StaffLogin, takeEnrollmentToken } from './staff-auth';
 import './style.css';
@@ -17,6 +17,8 @@ const ConfigurationPage = lazy(() => import('./configuration').then(module => ({
 const AnnouncementsPage = lazy(() => import('./notices').then(module => ({ default: module.AnnouncementsPage })));
 const InboxPage = lazy(() => import('./notices').then(module => ({ default: module.InboxPage })));
 const EventsPage = lazy(() => import('./events'));
+const EventOrdersPage = lazy(() => import('./event-orders'));
+const EventRiskPage = lazy(() => import('./event-risk'));
 
 const opsTheme: ThemeConfig = {
   algorithm: theme.darkAlgorithm,
@@ -48,13 +50,30 @@ const sections = {
   staff: { label: '管理员', icon: UserRoundCog, description: '邀请管理员，分配角色和停用后台访问。' },
 } as const;
 type Section = keyof typeof sections;
+const eventViews = {
+  config: { label: '配置', title: '事件合约配置', description: '管理模拟合约规则、参与标的和赔付储备。' },
+  orders: { label: '订单查询', title: '事件合约订单查询', description: '按时间和钱包查看模拟订单、结算结果和统计数据。' },
+  risk: { label: '风控', title: '事件合约风控', description: '设置自动暂停开单的条件，查看触发记录。' },
+} as const;
+type EventView = keyof typeof eventViews;
 
-function readLocation(): { section: Section; query: string; mode: Mode | '' } {
-  const [path = '', query] = location.hash.slice(1).split('?');
-  const section = Object.hasOwn(sections, path) ? path as Section : 'users';
-  const filters = new URLSearchParams(query);
+function readLocation(): { section: Section; eventView: EventView; query: string; mode: Mode | '' } {
+  const path = location.pathname.slice(1).replace(/\/$/, '');
+  const view = path.startsWith('events/') ? path.slice(7) : '';
+  const isEventView = Object.hasOwn(eventViews, view);
+  const eventView = isEventView ? view as EventView : 'config';
+  const section = isEventView ? 'events' : Object.hasOwn(sections, path) ? path as Section : 'users';
+  const filters = new URLSearchParams(location.search);
   const mode = filters.get('mode');
-  return { section, query: filters.get('q') ?? '', mode: mode === 'mainnet' || mode === 'testnet' ? mode : '' };
+  return { section, eventView, query: filters.get('q') ?? '', mode: mode === 'mainnet' || mode === 'testnet' ? mode : '' };
+}
+
+function migrateLegacyLocation() {
+  if (location.pathname !== '/' || !location.hash) return;
+  const [path = '', query] = location.hash.slice(1).split('?');
+  if (!Object.hasOwn(sections, path)) return;
+  const filters = new URLSearchParams(query).toString();
+  history.replaceState(history.state, '', '/' + path + (filters ? '?' + filters : ''));
 }
 
 function Brand() {
@@ -77,19 +96,29 @@ function Admin() {
   const [access, setAccess] = useState<Access>({ state: 'loading' });
   const [authRevision, setAuthRevision] = useState(0);
   const [route, setRoute] = useState(readLocation);
+  const [eventsExpanded, setEventsExpanded] = useState(() => route.section === 'events');
   const [enrollment, setEnrollment] = useState(enrollmentToken);
   const [enrolledUser, setEnrolledUser] = useState<string>();
   const [exiting, setExiting] = useState(false);
   const { message } = AntApp.useApp();
 
   useEffect(() => {
+    if (route.section === 'events') setEventsExpanded(true);
+  }, [route.section, route.eventView]);
+
+  useEffect(() => {
     const sync = () => {
       const token = takeEnrollmentToken();
       if (token) setEnrollment(token);
+      migrateLegacyLocation();
       setRoute(readLocation());
     };
+    window.addEventListener('popstate', sync);
     window.addEventListener('hashchange', sync);
-    return () => window.removeEventListener('hashchange', sync);
+    return () => {
+      window.removeEventListener('popstate', sync);
+      window.removeEventListener('hashchange', sync);
+    };
   }, []);
 
   useEffect(() => {
@@ -131,6 +160,17 @@ function Admin() {
     setAuthRevision(previous => previous + 1);
   }
 
+  function navigate(path: string) {
+    if (location.pathname + location.search + location.hash !== path) history.pushState(null, '', path);
+    setRoute(readLocation());
+  }
+
+  function followLink(event: MouseEvent<HTMLAnchorElement>) {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    navigate(event.currentTarget.pathname + event.currentTarget.search);
+  }
+
   if (enrollment) {
     return <main className="session-shell"><div className="session-card">
       <Brand />
@@ -165,13 +205,25 @@ function Admin() {
   });
   const section = visibleSections.includes(route.section) ? route.section : 'users';
   const current = sections[section];
+  const eventView = eventViews[route.eventView];
   return <div className="ops-layout">
     <aside className="sidebar">
       <Brand />
       <nav aria-label="运营后台">
         {visibleSections.map(item => {
           const { icon: Icon, label } = sections[item];
-          return <a key={item} href={'#' + item} aria-current={section === item ? 'page' : undefined}>
+          if (item === 'events') return <div className="event-nav-group" key={item}>
+            <button type="button" className="event-nav-toggle" aria-expanded={eventsExpanded} aria-controls="event-nav-links"
+              data-active={section === 'events' || undefined} onClick={() => setEventsExpanded(open => !open)}>
+              <Icon size={17} aria-hidden /> <span>{label}</span><ChevronDown size={14} className="event-nav-chevron" aria-hidden />
+            </button>
+            <div className="event-nav-links" id="event-nav-links" hidden={!eventsExpanded}>
+              {(Object.keys(eventViews) as EventView[]).map(view => <a key={view} href={'/events/' + view} onClick={followLink}
+                aria-current={section === 'events' && route.eventView === view ? 'page' : undefined}>{eventViews[view].label}</a>)}
+            </div>
+          </div>;
+          const path = '/' + item;
+          return <a key={item} href={path} aria-current={section === item ? 'page' : undefined} onClick={followLink}>
             <Icon size={17} aria-hidden /> <span>{label}</span>
           </a>;
         })}
@@ -189,16 +241,19 @@ function Admin() {
       </header>
       <main className="main">
         <div className="page-heading">
-          <h1>{current.label}</h1>
-          <p>{current.description}</p>
+          <h1>{section === 'events' ? eventView.title : current.label}</h1>
+          <p>{section === 'events' ? eventView.description : current.description}</p>
         </div>
         <Suspense fallback={<div className="session-progress" role="status"><Spin size="small" /> 正在加载</div>}>
-          {section === 'users' && <UsersPage onOpenWallet={user => { location.hash = 'transfers?' + new URLSearchParams({ q: user.address, mode: user.mode }); }} />}
+          {section === 'users' && <UsersPage onOpenWallet={user => navigate('/transfers?' + new URLSearchParams({ q: user.address, mode: user.mode }))} />}
           {section === 'transfers' && <TransfersPage key={route.mode + '/' + route.query} staff={staff} initialQuery={route.query} initialMode={route.mode} />}
           {section === 'config' && <ConfigurationPage staff={staff} />}
           {section === 'announcements' && <AnnouncementsPage staff={staff} />}
           {section === 'inbox' && <InboxPage staff={staff} />}
-          {section === 'events' && <EventsPage staff={staff} />}
+          {section === 'events' && route.eventView === 'config' && <EventsPage staff={staff} />}
+          {section === 'events' && route.eventView === 'orders' && <EventOrdersPage key={route.query} initialQuery={route.query} />}
+          {section === 'events' && route.eventView === 'risk' && <EventRiskPage staff={staff}
+            onViewWallet={address => navigate('/events/orders?' + new URLSearchParams({ q: address }))} />}
           {section === 'audit' && <AuditPage />}
           {section === 'staff' && <StaffPage staff={staff} />}
         </Suspense>
@@ -207,6 +262,7 @@ function Admin() {
   </div>;
 }
 
+migrateLegacyLocation();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ConfigProvider locale={zhCN} theme={opsTheme}

@@ -145,6 +145,8 @@ const auditActions: Record<string, string> = {
   withdraw_announcement: '撤下公告',
   send_inbox_message: '发送站内信',
   publish_event_rules: '发布事件合约规则',
+  publish_event_risk: '发布事件合约风控',
+  release_event_risk: '解除事件合约开单暂停',
 };
 
 export function AuditPage() {

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"vector-perps/backend/internal/events"
 )
@@ -88,7 +89,8 @@ func TestEventRoutesScopeAndRulesAudit(t *testing.T) {
 	support := testStaff(t, server, "events-support", "support")
 	operator := testStaff(t, server, "events-operator", "operator")
 	state := parseData[events.AdminState](t, request(t, h, http.MethodGet, adminURL+"/admin-api/events/state", nil, support, http.StatusOK))
-	if state.Revision != 1 || state.Reserve != "100000" || len(state.Markets) != 8 {
+	if state.Revision != 1 || state.Reserve != "100000" || len(state.Markets) != 10 ||
+		state.MaxOpenBySymbol["BTC"] != 16 || state.MaxOpenBySymbol["ETH"] != 9 {
 		t.Fatalf("initial event configuration %+v", state)
 	}
 	body := struct {
@@ -104,5 +106,159 @@ func TestEventRoutesScopeAndRulesAudit(t *testing.T) {
 	var count int
 	if err := db.QueryRow("SELECT count(*) FROM audit_events WHERE action='publish_event_rules' AND subject='events-operator'").Scan(&count); err != nil || count != 1 {
 		t.Fatalf("rules audit count=%d, %v", count, err)
+	}
+}
+
+func TestEventRiskRoutesScopeAndAudit(t *testing.T) {
+	db := testDB(t)
+	server, err := New(context.Background(), db, Config{
+		TradeOrigin: tradeURL, AdminOrigin: adminURL, InternalToken: secret, AllowLoopbackHTTP: true, EventsSimulation: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.oidc = &oidcClient{roles: map[string]string{}}
+	support := testStaff(t, server, "risk-support", "support")
+	operator := testStaff(t, server, "risk-operator", "operator")
+	h := server.Handler()
+	const base = adminURL + "/admin-api/events/risk"
+	const address = "0x1111111111111111111111111111111111111111"
+
+	request(t, h, http.MethodGet, base+"/settings", nil, testRequest{}, http.StatusUnauthorized)
+	initial := parseData[events.RiskPolicy](t, request(t, h, http.MethodGet, base+"/settings", nil, support, http.StatusOK))
+	body := map[string]any{"baseRevision": initial.Revision, "enabled": true, "winLimit": 2, "profitLimit": "0.000000"}
+	request(t, h, http.MethodPost, base+"/settings", body, support, http.StatusForbidden)
+	request(t, h, http.MethodPost, base+"/settings", body, testRequest{cookie: operator.cookie}, http.StatusForbidden)
+	published := parseData[events.RiskPolicy](t, request(t, h, http.MethodPost, base+"/settings", body, operator, http.StatusOK))
+	if !published.Enabled || published.Revision != initial.Revision+1 || published.WinLimit != 2 || published.ProfitLimit != "0" {
+		t.Fatalf("risk rules %+v", published)
+	}
+	request(t, h, http.MethodPost, base+"/settings", body, operator, http.StatusConflict)
+	var id string
+	if err := db.QueryRow(`WITH wallet AS (INSERT INTO wallet_users(mode,address) VALUES ('mainnet',$1) RETURNING id)
+		INSERT INTO event_risk_flags (user_id,win_streak,net_profit,win_limit,profit_limit)
+		SELECT id,2,8500000,2,0 FROM wallet RETURNING id::text`, address).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	path := base + "/flags"
+	flags := parseData[events.Page[events.RiskFlag]](t, request(t, h, http.MethodGet, path+"?q="+address+"&status=active", nil, support, http.StatusOK))
+	if len(flags.Items) != 1 || flags.Items[0].ID != id || !flags.Items[0].WinTriggered || flags.Items[0].ReleasedAt != nil {
+		t.Fatalf("active flags %+v", flags)
+	}
+	release := path + "/" + id + "/release"
+	request(t, h, http.MethodPost, release, nil, support, http.StatusForbidden)
+	request(t, h, http.MethodPost, release, nil, operator, http.StatusNoContent)
+	request(t, h, http.MethodPost, release, nil, operator, http.StatusConflict)
+	flags = parseData[events.Page[events.RiskFlag]](t, request(t, h, http.MethodGet, path+"?status=released", nil, support, http.StatusOK))
+	if len(flags.Items) != 1 || flags.Items[0].ReleasedAt == nil {
+		t.Fatalf("released flags %+v", flags)
+	}
+	var count int
+	if err := db.QueryRow(`SELECT count(DISTINCT action) FROM audit_events WHERE subject='risk-operator'
+		AND action IN ('publish_event_risk','release_event_risk')`).Scan(&count); err != nil || count != 2 {
+		t.Fatalf("risk audit count=%d, %v", count, err)
+	}
+}
+
+func TestEventOrderCalendarRanges(t *testing.T) {
+	now := time.Date(2026, 11, 21, 18, 0, 0, 0, time.UTC)
+	for _, tc := range []struct{ period, date, from, until string }{
+		{"day", "", "2026-11-22", "2026-11-23"},
+		{"week", "2026-11-22", "2026-11-16", "2026-11-23"},
+		{"week", "2026-11-23", "2026-11-23", "2026-11-30"},
+		{"month", "2028-02-29", "2028-02-01", "2028-03-01"},
+	} {
+		from, until, ok := eventOrderRange(tc.period, tc.date, now)
+		if !ok || from.Format(time.DateOnly) != tc.from || until.Format(time.DateOnly) != tc.until || from.Hour() != 0 || until.Hour() != 0 {
+			t.Fatalf("%s %q returned %v – %v, valid=%v", tc.period, tc.date, from, until, ok)
+		}
+	}
+}
+
+func TestEventOrderReportsMatchWalletAndPeriod(t *testing.T) {
+	db := testDB(t)
+	server, err := New(context.Background(), db, Config{
+		TradeOrigin: tradeURL, AdminOrigin: adminURL, InternalToken: secret, AllowLoopbackHTTP: true, EventsSimulation: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.oidc = &oidcClient{roles: map[string]string{}}
+	staff := testStaff(t, server, "events-report-support", "support")
+	h := server.Handler()
+	const alice = "0x1111111111111111111111111111111111111111"
+	const bob = "0x2222222222222222222222222222222222222222"
+	if _, err := db.Exec(`INSERT INTO wallet_users (mode,address) VALUES ('testnet',$1), ('mainnet',$1), ('testnet',$2)`, alice, bob); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`WITH feed AS (INSERT INTO event_feeds DEFAULT VALUES RETURNING id),
+		quote AS (INSERT INTO event_prices(feed_id,symbol,price) SELECT id,'BTC',60000 FROM feed RETURNING id)
+		INSERT INTO event_orders(user_id,revision,symbol,direction,stake,profit,profit_bps,entry_sample,
+			accepted_at,expires_at,next_attempt_at,outcome,settled_at,payout)
+		SELECT u.id,1,'BTC','up',e.stake,0,8500,q.id,e.accepted,e.accepted+interval '5 minutes',
+			e.accepted+interval '5 minutes',e.outcome,CASE WHEN e.outcome IS NOT NULL THEN e.accepted+interval '5 minutes' END,e.payout
+		FROM quote q CROSS JOIN (VALUES
+			('testnet',1,'2026-11-21 00:00+08'::timestamptz,10000000,'win',18500000),
+			('mainnet',1,'2026-11-21 22:00+08'::timestamptz,5000000,NULL,NULL),
+			('testnet',2,'2026-11-21 12:00+08'::timestamptz,7000000,'loss',0),
+			('testnet',2,'2026-11-22 00:00+08'::timestamptz,4000000,'tie',4000000),
+			('testnet',1,'2026-11-17 10:00+08'::timestamptz,4000000,'void',4000000),
+			('testnet',1,'2026-10-31 23:59+08'::timestamptz,3000000,'loss',0)
+		) AS e(mode,wallet,accepted,stake,outcome,payout) JOIN wallet_users u
+		ON u.mode=e.mode AND u.address=CASE WHEN e.wallet=1 THEN $1 ELSE $2 END`, alice, bob); err != nil {
+		t.Fatal(err)
+	}
+	const base = adminURL + "/admin-api/events/orders"
+	const day = "?period=day&date=2026-11-21"
+	request(t, h, http.MethodGet, base+"/summary"+day, nil, testRequest{}, http.StatusUnauthorized)
+	request(t, h, http.MethodGet, base+"/summary?period=day&date=2026-02-30", nil, staff, http.StatusBadRequest)
+	request(t, h, http.MethodGet, base+"/wallets"+day+"&cursor=1", nil, staff, http.StatusBadRequest)
+	request(t, h, http.MethodGet, base+"?period=year", nil, staff, http.StatusBadRequest)
+
+	summary := parseData[events.OrderSummary](t, request(t, h, http.MethodGet, base+"/summary"+day, nil, staff, http.StatusOK))
+	if summary.From != "2026-11-21" || summary.Through != summary.From || summary.Wallets != 2 ||
+		summary.OrderTotals != (events.OrderTotals{Orders: 3, Open: 1, Wins: 1, Losses: 1, Staked: "22", Net: "1.5"}) {
+		t.Fatalf("day summary %+v", summary)
+	}
+	wallet := parseData[events.OrderSummary](t, request(t, h, http.MethodGet, base+"/summary"+day+"&q="+alice, nil, staff, http.StatusOK))
+	if wallet.Wallets != 1 || wallet.OrderTotals != (events.OrderTotals{Orders: 2, Open: 1, Wins: 1, Staked: "15", Net: "8.5"}) {
+		t.Fatalf("wallet summary %+v", wallet)
+	}
+	list := parseData[events.Page[events.Order]](t, request(t, h, http.MethodGet, base+day+"&q="+alice+"&status=closed", nil, staff, http.StatusOK))
+	if len(list.Items) != 1 || list.Items[0].Address != alice || list.Items[0].Outcome != "win" {
+		t.Fatalf("filtered wallet orders %+v", list)
+	}
+	byWallet := parseData[events.Page[events.OrderWalletTotals]](t, request(t, h, http.MethodGet, base+"/wallets"+day, nil, staff, http.StatusOK))
+	if len(byWallet.Items) != 2 || byWallet.Items[0].Address != alice || byWallet.Items[0].OrderTotals != wallet.OrderTotals || byWallet.Items[1].Net != "-7" {
+		t.Fatalf("grouped report %+v", byWallet)
+	}
+	after := parseData[events.Page[events.OrderWalletTotals]](t, request(t, h, http.MethodGet, base+"/wallets"+day+"&cursor="+alice, nil, staff, http.StatusOK))
+	if len(after.Items) != 1 || after.Items[0].Address != bob {
+		t.Fatalf("wallet cursor %+v", after)
+	}
+	month := parseData[events.OrderSummary](t, request(t, h, http.MethodGet, base+"/summary?period=month&date=2026-11-30", nil, staff, http.StatusOK))
+	if month.From != "2026-11-01" || month.Through != "2026-11-30" || month.Orders != 5 || month.Ties != 1 || month.Voids != 1 {
+		t.Fatalf("month summary %+v", month)
+	}
+
+	request(t, h, http.MethodGet, base+"/platform-pnl", nil, testRequest{}, http.StatusUnauthorized)
+	report := parseData[events.PlatformPnL](t, request(t, h, http.MethodGet, base+"/platform-pnl", nil, staff, http.StatusOK))
+	if len(report.Days) != 30 || report.Net != report.Days[29].Cumulative {
+		t.Fatalf("platform endpoint %+v", report)
+	}
+	ctx := context.Background()
+	report, err = server.events.PlatformPnL(ctx, time.Date(2026, 12, 1, 8, 0, 0, 0, eventReportZone))
+	if err != nil || report.Net != "1.5" || report.SettledOrders != 5 || len(report.Days) != 30 ||
+		report.Days[0] != (events.PlatformPnLDay{Date: "2026-11-02", Net: "0", Cumulative: "3"}) ||
+		report.Days[19] != (events.PlatformPnLDay{Date: "2026-11-21", Net: "-1.5", Cumulative: "1.5"}) {
+		t.Fatalf("platform net, including older settlements: %+v, %v", report, err)
+	}
+	earliest, err := server.events.PlatformPnL(ctx, time.Date(2026, 11, 1, 1, 0, 0, 0, eventReportZone))
+	if err != nil || earliest.Net != "3" || earliest.SettledOrders != 1 || len(earliest.Days) != 30 || earliest.Days[29].Net != "3" {
+		t.Fatalf("settlement after midnight should count on Nov 1: %+v, %v", earliest, err)
+	}
+	loss, err := server.events.PlatformPnL(ctx, time.Date(2026, 11, 21, 12, 4, 0, 0, eventReportZone))
+	if err != nil || loss.Net != "-5.5" || loss.SettledOrders != 3 {
+		t.Fatalf("as-of report should exclude future and open orders: %+v, %v", loss, err)
 	}
 }

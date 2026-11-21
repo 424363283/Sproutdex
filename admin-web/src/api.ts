@@ -77,6 +77,41 @@ export type FundingStats = {
   oldestPendingAt: string | null;
 };
 
+export type EventOrderTotals = {
+  orders: number;
+  open: number;
+  wins: number;
+  losses: number;
+  ties: number;
+  voids: number;
+  staked: string;
+  net: string;
+};
+export type EventOrderSummary = EventOrderTotals & { wallets: number; from?: string; through?: string };
+export type EventOrderWallet = EventOrderTotals & { address: string };
+export type EventRiskPolicy = {
+  revision: number;
+  enabled: boolean;
+  winLimit: number;
+  profitLimit: string;
+  startedAt: string;
+};
+export type EventRiskFlag = {
+  id: string;
+  address: string;
+  winStreak: number;
+  netProfit: string;
+  winTriggered: boolean;
+  netTriggered: boolean;
+  flaggedAt: string;
+  releasedAt?: string;
+};
+export type EventPlatformPnL = {
+  net: string;
+  settledOrders: number;
+  days: { date: string; net: string; cumulative: string }[];
+};
+
 export type ConfigDraft = {
   mode: Mode;
   baseRevision?: number;
@@ -150,6 +185,10 @@ const errorMessages: Record<string, string> = {
   event_rules_changed: '事件合约配置已更新，请读取最新版本后再发布。',
   invalid_event_rules: '请检查事件合约的期限、赔付率和金额范围。',
   event_rules_permission_required: '当前账号没有发布事件合约规则的权限。',
+  invalid_event_risk_policy: '请检查连胜次数和净盈利阈值。开启风控时至少有一项阈值大于 0。',
+  event_risk_policy_changed: '风控规则已更新，请刷新后重试。',
+  event_risk_permission_required: '当前账号没有修改风控规则或解除暂停的权限。',
+  event_risk_already_released: '该钱包的此条暂停记录已解除，请刷新列表。',
 };
 
 export class RequestError extends Error {
@@ -219,6 +258,18 @@ export function readFundingStats(mode: Mode | '', signal: AbortSignal) {
 
 export function readEventState<T>(signal: AbortSignal) {
   return request<T>('/events/state', { signal });
+}
+
+export function readEventOrderSummary(filters: Filter, signal: AbortSignal) {
+  return request<EventOrderSummary>('/events/orders/summary?' + new URLSearchParams(filters), { signal });
+}
+
+export function readEventPlatformPnL(signal: AbortSignal) {
+  return request<EventPlatformPnL>('/events/orders/platform-pnl', { signal });
+}
+
+export function readEventRiskPolicy(signal: AbortSignal) {
+  return request<EventRiskPolicy>('/events/risk/settings', { signal });
 }
 
 export function submit<T = void>(path: string, csrfToken: string, body?: unknown, method: 'POST' | 'PATCH' = 'POST') {

@@ -1,7 +1,17 @@
-export type EventSymbol = 'BTC' | 'ETH';
+export const eventDurations = [60, 180, 300, 600, 900, 1800, 3600] as const;
+export type EventSymbol = string;
+export type EventAsset = { symbol: EventSymbol; name: string; oracleSymbol: string };
+export const legacyEventAssets: EventAsset[] = [
+  { symbol: 'BTC', name: '比特币', oracleSymbol: 'BTC' },
+  { symbol: 'ETH', name: '以太坊', oracleSymbol: 'ETH' },
+];
+export function eventAssetLabel({ symbol, name }: EventAsset) {
+  return symbol === 'BTC' || symbol === 'ETH' ? symbol + '/USD' : name + ' · ' + symbol + '/USD';
+}
 export type EventMarket = {
   symbol: EventSymbol;
   seconds: number;
+  maxOpen?: number;
   profitBps: number;
   upProfitBps?: number;
   downProfitBps?: number;
@@ -9,15 +19,27 @@ export type EventMarket = {
   maxAmount: string;
   enabled: boolean;
 };
-export type EventPolicy = { revision: number; enabled: boolean; maxOpen: number; markets: EventMarket[] };
+export type EventPolicy = {
+  revision: number;
+  enabled: boolean;
+  maxOpen?: number;
+  maxOpenBySymbol?: Record<EventSymbol, number>;
+  enabledBySymbol?: Record<EventSymbol, boolean> | null;
+  markets: EventMarket[];
+};
+export function eventAssetEnabled(policy: EventPolicy, symbol: EventSymbol) {
+  return policy.enabledBySymbol ? policy.enabledBySymbol[symbol] === true :
+    policy.markets.some(row => row.symbol === symbol && row.enabled);
+}
 export type EventQuote = { id: string; price: string; observedAt: string };
 export type EventBar = { time: string; open: string; high: string; low: string; close: string };
 export type EventMarkets = EventPolicy & {
+  assets?: EventAsset[];
   source: string;
   serverTime: string;
   quotes: Partial<Record<EventSymbol, EventQuote>>;
 };
-export type EventAccount = { funding: string; event: string; frozen: string; credited: boolean; open: number };
+export type EventAccount = { funding: string; event: string; frozen: string; credited: boolean; open: number; orderPaused?: boolean };
 export type EventOutcome = 'open' | 'win' | 'loss' | 'tie' | 'void';
 export const eventOutcomes: Record<EventOutcome, string> = {
   open: '等待结算', win: '盈利', loss: '亏损', tie: '平局退款', void: '行情异常退款',
@@ -84,7 +106,10 @@ const errorMessages: Record<string, string> = {
   event_quote_unavailable: '参考行情暂不可用，请等待读取新报价。',
   event_rules_changed: '交易规则已更新，请核对后重新确认。',
   event_orders_paused: '此期限暂不接受新订单。',
+  event_risk_paused: '该钱包已暂停开新单，请联系运营核查。',
   event_order_limit: '已达未结算订单上限。',
+  event_symbol_order_limit: '已达该币种的未结算订单总上限。',
+  event_duration_order_limit: '已达该币种和期限的未结算订单上限。',
   event_order_amount_out_of_range: '请输入单笔金额范围内的数值。',
   event_insufficient_balance: '可用模拟余额不足。',
   event_insufficient_reserve: '平台的模拟赔付储备不足，暂不接受此笔订单。',

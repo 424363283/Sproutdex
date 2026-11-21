@@ -25,7 +25,14 @@ func (s *Server) registerEvents(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/events/orders", s.eventWallet(s.eventOrder, true))
 	mux.HandleFunc("GET /admin-api/events/state", s.staffRequest(s.eventAdmin, false))
 	mux.HandleFunc("GET /admin-api/events/orders", s.staffRequest(s.eventAdminOrders, false))
+	mux.HandleFunc("GET /admin-api/events/orders/summary", s.staffRequest(s.eventAdminOrderSummary, false))
+	mux.HandleFunc("GET /admin-api/events/orders/wallets", s.staffRequest(s.eventAdminOrderWallets, false))
+	mux.HandleFunc("GET /admin-api/events/orders/platform-pnl", s.staffRequest(s.eventAdminPlatformPnL, false))
 	mux.HandleFunc("POST /admin-api/events/rules", s.staffRequest(s.eventPublish, true))
+	mux.HandleFunc("GET /admin-api/events/risk/settings", s.staffRequest(s.eventRiskSettings, false))
+	mux.HandleFunc("POST /admin-api/events/risk/settings", s.staffRequest(s.eventSaveRiskSettings, true))
+	mux.HandleFunc("GET /admin-api/events/risk/flags", s.staffRequest(s.eventRiskFlags, false))
+	mux.HandleFunc("POST /admin-api/events/risk/flags/{id}/release", s.staffRequest(s.eventReleaseRisk, true))
 }
 
 func (s *Server) eventWallet(handler func(http.ResponseWriter, *http.Request, int64), mutation bool) http.HandlerFunc {
@@ -117,19 +124,23 @@ func (s *Server) eventLedger(w http.ResponseWriter, r *http.Request, user int64)
 }
 
 func (s *Server) eventOrders(w http.ResponseWriter, r *http.Request, user int64) {
-	s.readEventOrders(w, r, user, "")
-}
-
-func (s *Server) readEventOrders(w http.ResponseWriter, r *http.Request, user int64, lookup string) {
-	status := r.URL.Query().Get("status")
-	if status != "" && status != "open" && status != "closed" {
-		fail(w, http.StatusBadRequest, "invalid_filter")
+	status, ok := eventOrderStatus(w, r)
+	if !ok {
 		return
 	}
 	if before, ok := eventCursor(w, r); ok {
-		result, err := s.events.Orders(r.Context(), user, before, lookup, status)
+		result, err := s.events.Orders(r.Context(), user, before, "", status)
 		s.eventReply(w, result, err)
 	}
+}
+
+func eventOrderStatus(w http.ResponseWriter, r *http.Request) (string, bool) {
+	status := r.URL.Query().Get("status")
+	if status != "" && status != "open" && status != "closed" {
+		fail(w, http.StatusBadRequest, "invalid_filter")
+		return "", false
+	}
+	return status, true
 }
 
 func (s *Server) eventCredit(w http.ResponseWriter, r *http.Request, user int64) {
@@ -164,21 +175,98 @@ func (s *Server) eventAdmin(w http.ResponseWriter, r *http.Request, _ Staff) {
 	s.eventReply(w, result, err)
 }
 
-func (s *Server) eventAdminOrders(w http.ResponseWriter, r *http.Request, _ Staff) {
-	lookup := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+var eventReportZone = time.FixedZone("UTC+8", 8*60*60)
+
+func eventOrderRange(period, date string, now time.Time) (time.Time, time.Time, bool) {
+	if period == "" {
+		return time.Time{}, time.Time{}, date == ""
+	}
+	anchor := now.In(eventReportZone)
+	if date != "" {
+		parsed, err := time.ParseInLocation(time.DateOnly, date, eventReportZone)
+		if err != nil || parsed.Year() < 1 {
+			return time.Time{}, time.Time{}, false
+		}
+		anchor = parsed
+	}
+	start := time.Date(anchor.Year(), anchor.Month(), anchor.Day(), 0, 0, 0, 0, eventReportZone)
+	switch period {
+	case "day":
+		return start, start.AddDate(0, 0, 1), true
+	case "week":
+		daysSinceMonday := (int(start.Weekday()) + 6) % 7
+		start = start.AddDate(0, 0, -daysSinceMonday)
+		return start, start.AddDate(0, 0, 7), true
+	case "month":
+		start = start.AddDate(0, 0, 1-start.Day())
+		return start, start.AddDate(0, 1, 0), true
+	default:
+		return time.Time{}, time.Time{}, false
+	}
+}
+
+func eventAdminOrderFilter(w http.ResponseWriter, r *http.Request) (events.OrderFilter, bool) {
+	status, ok := eventOrderStatus(w, r)
+	if !ok {
+		return events.OrderFilter{}, false
+	}
+	query := r.URL.Query()
+	lookup := strings.ToLower(strings.TrimSpace(query.Get("q")))
 	if lookup != "" && !addressPattern.MatchString(lookup) {
 		id, err := parseID(lookup)
 		if err != nil {
 			fail(w, http.StatusBadRequest, "invalid_filter")
-			return
+			return events.OrderFilter{}, false
 		}
 		lookup = strconv.FormatInt(id, 10)
 	}
-	s.readEventOrders(w, r, 0, lookup)
+	from, until, ok := eventOrderRange(query.Get("period"), query.Get("date"), time.Now())
+	if !ok {
+		fail(w, http.StatusBadRequest, "invalid_filter")
+		return events.OrderFilter{}, false
+	}
+	return events.OrderFilter{Lookup: lookup, Status: status, From: from, Until: until}, true
+}
+
+func (s *Server) eventAdminOrders(w http.ResponseWriter, r *http.Request, _ Staff) {
+	filter, ok := eventAdminOrderFilter(w, r)
+	if !ok {
+		return
+	}
+	if before, ok := eventCursor(w, r); ok {
+		result, err := s.events.FilteredOrders(r.Context(), 0, before, filter)
+		s.eventReply(w, result, err)
+	}
+}
+
+func (s *Server) eventAdminOrderSummary(w http.ResponseWriter, r *http.Request, _ Staff) {
+	if filter, ok := eventAdminOrderFilter(w, r); ok {
+		result, err := s.events.OrderSummary(r.Context(), filter)
+		s.eventReply(w, result, err)
+	}
+}
+
+func (s *Server) eventAdminOrderWallets(w http.ResponseWriter, r *http.Request, _ Staff) {
+	filter, ok := eventAdminOrderFilter(w, r)
+	if !ok {
+		return
+	}
+	after := strings.ToLower(r.URL.Query().Get("cursor"))
+	if after != "" && !addressPattern.MatchString(after) {
+		fail(w, http.StatusBadRequest, "invalid_pagination")
+		return
+	}
+	result, err := s.events.OrderWalletTotals(r.Context(), filter, after)
+	s.eventReply(w, result, err)
+}
+
+func (s *Server) eventAdminPlatformPnL(w http.ResponseWriter, r *http.Request, _ Staff) {
+	result, err := s.events.PlatformPnL(r.Context(), time.Now().In(eventReportZone))
+	s.eventReply(w, result, err)
 }
 
 func (s *Server) eventPublish(w http.ResponseWriter, r *http.Request, staff Staff) {
-	if staff.Role != "operator" && staff.Role != "approver" && staff.Role != superadminRole {
+	if !canManageEventRules(staff) {
 		fail(w, http.StatusForbidden, "event_rules_permission_required")
 		return
 	}
@@ -193,4 +281,8 @@ func (s *Server) eventPublish(w http.ResponseWriter, r *http.Request, staff Staf
 		return audit(ctx, tx, staff.Subject, "publish_event_rules", "events/"+strconv.FormatInt(revision, 10), "")
 	})
 	s.eventReply(w, result, err)
+}
+
+func canManageEventRules(staff Staff) bool {
+	return staff.Role == "operator" || staff.Role == "approver" || staff.Role == superadminRole
 }

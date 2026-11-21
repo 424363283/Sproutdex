@@ -4,11 +4,14 @@ CREATE TABLE IF NOT EXISTS event_rules (
     created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 INSERT INTO event_rules (revision, settings)
-SELECT 1, jsonb_build_object('enabled', true, 'maxOpen', 3, 'markets',
+SELECT 1, jsonb_build_object('enabled', true, 'maxOpenBySymbol', jsonb_build_object('BTC', 16, 'ETH', 9), 'markets',
     jsonb_agg(jsonb_build_object('symbol', symbol, 'seconds', seconds, 'profitBps', 8500,
-        'minAmount', '1', 'maxAmount', '100', 'enabled', true) ORDER BY symbol, seconds))
-FROM unnest(ARRAY['BTC', 'ETH']) AS symbol
-CROSS JOIN unnest(ARRAY[60, 180, 300, 600]) AS seconds
+        'minAmount', '3', 'maxAmount', maximum, 'maxOpen', max_open, 'enabled', true) ORDER BY symbol, seconds))
+FROM (VALUES
+    ('BTC',180,'400',4), ('BTC',300,'2400',8), ('BTC',600,'1200',4),
+    ('BTC',900,'800',3), ('BTC',1800,'400',1), ('BTC',3600,'400',1),
+    ('ETH',180,'400',4), ('ETH',300,'400',4), ('ETH',600,'300',4), ('ETH',1800,'100',1)
+) AS markets(symbol, seconds, maximum, max_open)
 ON CONFLICT (revision) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS event_control (
@@ -35,7 +38,7 @@ CREATE TABLE IF NOT EXISTS event_feeds (
 CREATE TABLE IF NOT EXISTS event_prices (
     id bigserial PRIMARY KEY,
     feed_id bigint NOT NULL REFERENCES event_feeds(id),
-    symbol text NOT NULL CHECK (symbol IN ('BTC', 'ETH')),
+    symbol text NOT NULL REFERENCES event_assets(symbol),
     price numeric NOT NULL CHECK (price > 0),
     observed_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
@@ -46,7 +49,7 @@ CREATE TABLE IF NOT EXISTS event_orders (
     id bigserial PRIMARY KEY,
     user_id bigint NOT NULL REFERENCES wallet_users(id),
     revision bigint NOT NULL REFERENCES event_rules(revision),
-    symbol text NOT NULL CHECK (symbol IN ('BTC', 'ETH')),
+    symbol text NOT NULL REFERENCES event_assets(symbol),
     direction text NOT NULL CHECK (direction IN ('up', 'down')),
     stake bigint NOT NULL CHECK (stake > 0),
     profit bigint NOT NULL CHECK (profit >= 0),
@@ -64,13 +67,51 @@ CREATE TABLE IF NOT EXISTS event_orders (
     CHECK ((outcome IS NULL) = (settled_at IS NULL)),
     CHECK ((outcome IS NULL) = (payout IS NULL))
 );
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'event_prices'::regclass AND conname = 'event_prices_symbol_check') THEN
+        ALTER TABLE event_prices DROP CONSTRAINT event_prices_symbol_check,
+            ADD CONSTRAINT event_prices_symbol_fkey FOREIGN KEY (symbol) REFERENCES event_assets(symbol);
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'event_orders'::regclass AND conname = 'event_orders_symbol_check') THEN
+        ALTER TABLE event_orders DROP CONSTRAINT event_orders_symbol_check,
+            ADD CONSTRAINT event_orders_symbol_fkey FOREIGN KEY (symbol) REFERENCES event_assets(symbol);
+    END IF;
+END;
+$$;
 CREATE INDEX IF NOT EXISTS event_orders_due ON event_orders(next_attempt_at, id) WHERE outcome IS NULL;
 CREATE INDEX IF NOT EXISTS event_orders_open_symbol ON event_orders(symbol, expires_at) WHERE outcome IS NULL;
 CREATE INDEX IF NOT EXISTS event_orders_user_open ON event_orders(user_id, expires_at) WHERE outcome IS NULL;
 CREATE INDEX IF NOT EXISTS event_orders_user_history ON event_orders(user_id, id DESC);
+CREATE INDEX IF NOT EXISTS event_orders_accepted ON event_orders(accepted_at);
 CREATE INDEX IF NOT EXISTS event_orders_entry_sample ON event_orders(entry_sample);
 CREATE INDEX IF NOT EXISTS event_orders_close_sample ON event_orders(close_sample) WHERE close_sample IS NOT NULL;
 CREATE INDEX IF NOT EXISTS event_orders_next_sample ON event_orders(next_sample) WHERE next_sample IS NOT NULL;
+CREATE INDEX IF NOT EXISTS event_orders_user_settled ON event_orders(user_id, settled_at DESC, id DESC) WHERE settled_at IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS event_risk_policy (
+    id integer PRIMARY KEY CHECK (id = 1),
+    revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+    enabled boolean NOT NULL DEFAULT false,
+    win_limit integer NOT NULL DEFAULT 0 CHECK (win_limit >= 0),
+    profit_limit bigint NOT NULL DEFAULT 0 CHECK (profit_limit >= 0),
+    started_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    CHECK (NOT enabled OR win_limit > 0 OR profit_limit > 0)
+);
+INSERT INTO event_risk_policy (id) VALUES (1) ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS event_risk_flags (
+    id bigserial PRIMARY KEY,
+    user_id bigint NOT NULL REFERENCES wallet_users(id),
+    win_streak bigint NOT NULL CHECK (win_streak >= 0),
+    net_profit numeric NOT NULL,
+    win_limit integer NOT NULL,
+    profit_limit bigint NOT NULL,
+    flagged_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    released_at timestamptz
+);
+CREATE UNIQUE INDEX IF NOT EXISTS event_risk_active_user ON event_risk_flags(user_id) WHERE released_at IS NULL;
+CREATE INDEX IF NOT EXISTS event_risk_user_release ON event_risk_flags(user_id,released_at DESC) WHERE released_at IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS event_journals (
     id bigserial PRIMARY KEY,

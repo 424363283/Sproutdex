@@ -108,9 +108,9 @@ func (s *Service) collect(ctx context.Context) error {
 	if err := conn.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		return err
 	}
-	for _, symbol := range []string{"BTC", "ETH"} {
+	for _, asset := range eventAssets {
 		if err := conn.WriteJSON(map[string]any{
-			"method": "subscribe", "subscription": map[string]string{"type": "activeAssetCtx", "coin": symbol},
+			"method": "subscribe", "subscription": map[string]string{"type": "activeAssetCtx", "coin": asset.OracleSymbol},
 		}); err != nil {
 			return err
 		}
@@ -141,8 +141,8 @@ func (s *Service) collect(ctx context.Context) error {
 		if err := conn.ReadJSON(&message); err != nil {
 			return err
 		}
-		symbol, price := message.Data.Coin, message.Data.Ctx.Oracle
-		if message.Channel != "activeAssetCtx" || !symbolValid(symbol) || !pricePattern.MatchString(price) || strings.Trim(price, "0.") == "" {
+		symbol, price := symbolForOracle(message.Data.Coin), message.Data.Ctx.Oracle
+		if message.Channel != "activeAssetCtx" || symbol == "" || !pricePattern.MatchString(price) || strings.Trim(price, "0.") == "" {
 			continue
 		}
 		sample, cancel := context.WithTimeout(ctx, 3*time.Second)

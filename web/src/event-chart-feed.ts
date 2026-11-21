@@ -5,8 +5,7 @@ import { eventRequest, type EventBar, type EventSymbol } from './event-contracts
 import { pollWhenVisible } from './market';
 
 export const eventTicker = (symbol: EventSymbol) => symbol + '/USD';
-const symbols = { BTC: eventTicker('BTC'), ETH: eventTicker('ETH') };
-const findSymbol = (ticker: string) => (Object.keys(symbols) as EventSymbol[]).find(symbol => symbols[symbol] === ticker);
+const findSymbol = (ticker: string) => /^([A-Z][A-Z0-9]*)\/USD$/.exec(ticker)?.[1];
 const intervalSeconds = (resolution: ResolutionString) => chartResolutions.includes(resolution)
   ? resolution === '1D' ? 86400 : 60 * Number(resolution) : undefined;
 const maxBars = 1000;
@@ -15,8 +14,9 @@ const barLimit = (count: number) => Math.max(1, Math.min(maxBars, Math.ceil(coun
 function symbolInfo(symbol: EventSymbol): LibrarySymbolInfo {
   return {
     ticker: eventTicker(symbol), name: eventTicker(symbol), description: symbol + ' / USD 预言机',
-    type: 'crypto', session: '24x7', timezone: 'Etc/UTC', exchange: 'Sprout 事件合约', listed_exchange: 'Sprout 事件合约',
-    format: 'price', minmov: 1, pricescale: 100, has_intraday: true, has_daily: true,
+    type: symbol === 'BTC' || symbol === 'ETH' ? 'crypto' : 'commodity', session: '24x7', timezone: 'Etc/UTC',
+    exchange: 'Sprout 事件合约', listed_exchange: 'Sprout 事件合约',
+    format: 'price', minmov: 1, pricescale: symbol === 'BTC' || symbol === 'ETH' ? 100 : 10000, has_intraday: true, has_daily: true,
     intraday_multipliers: ['1', '5', '15', '60', '240'], daily_multipliers: ['1'],
     supported_resolutions: chartResolutions, visible_plots_set: 'ohlc', data_status: 'streaming',
   };
