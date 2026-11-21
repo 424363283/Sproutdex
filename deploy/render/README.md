@@ -47,3 +47,16 @@ bash -c '
 ## 试用前验证
 
 用桌面浏览器打开交易站，确认永续交易显示「主网」，验证行情更新和钱包连接。打开「事件合约」，确认页面标注模拟 USDC，验证签名后可读取对应钱包的模拟资金和订单。管理后台的公告和站内信应选择与交易站一致的网络。需要演示永续成交时，在独立的测试部署中设置 `DEX_MODE=testnet` 并使用已有测试余额的钱包。
+
+## 开通主网站内充值
+
+交易站负责报价，交易站和管理站都会同步链上记录。为 **两个 Render 服务**配置同一组主网只读 RPC，已配置专用 RPC 时沿用当前地址。下例为小流量灰度可用的公开接口。 [Arbitrum RPC](https://docs.arbitrum.io/chain-info) · [HyperEVM RPC](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/hyperevm)
+
+```dotenv
+SPROUT_ARBITRUM_RPC_URL=https://arb1.arbitrum.io/rpc
+SPROUT_HYPEREVM_RPC_URL=https://rpc.hyperliquid.xyz/evm
+```
+
+在 **交易站**另外设置 `SPROUT_DEPOSIT_READY=true` 和 `SPROUT_MAINNET_PILOT_WALLETS`，灰度名单填允许充值的钱包地址，多个地址用英文逗号分隔。按充值流程验收时使用充值专用开关。 [Render 环境变量设置](https://render.com/docs/configure-environment-variables)
+
+保存并部署后，在 Sprout 管理站的「运营配置」创建主网草稿，打开「站内充值」，由另一位审批员或超级管理员发布。用名单内的钱包获取报价，核对 Arbitrum One、原生 USDC、到账钱包和费用。公开的 `/v1/trading-config` 会显示 `funding.depositEnabled=true`。主网签名与转账由钱包持有人确认，站内进度根据链上证据更新。 [Circle 充值流程](https://developers.circle.com/cctp/howtos/transfer-usdc-from-arbitrum-to-hypercore)

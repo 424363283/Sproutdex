@@ -29,7 +29,7 @@ func TestAmountAndFees(t *testing.T) {
 }
 
 func TestQuotesAreDisabledByDefaultAndMainnetIsLimited(t *testing.T) {
-	service := &QuoteService{mode: "mainnet", ready: true, pilot: map[string]struct{}{testWallet: {}}}
+	service := &QuoteService{mode: "mainnet", depositReady: true, pilot: map[string]struct{}{testWallet: {}}}
 	for _, tc := range []struct {
 		name, owner, amount, code string
 		active                    bool
@@ -47,6 +47,36 @@ func TestQuotesAreDisabledByDefaultAndMainnetIsLimited(t *testing.T) {
 				t.Fatalf("quote %d %s", rr.Code, rr.Body)
 			}
 		})
+	}
+}
+
+func TestDepositOnlyDeploymentDoesNotRequireWithdrawalFees(t *testing.T) {
+	t.Setenv("SPROUT_FUNDING_READY", "")
+	t.Setenv("SPROUT_DEPOSIT_READY", "true")
+	t.Setenv("SPROUT_ARBITRUM_RPC_URL", "https://arbitrum.example")
+	t.Setenv("SPROUT_HYPEREVM_RPC_URL", "https://hyperevm.example")
+	t.Setenv("SPROUT_CORE_WITHDRAW_PROTOCOL_FEE", "")
+	t.Setenv("SPROUT_MAINNET_PILOT_WALLETS", testWallet)
+	service, err := NewQuoteService("mainnet")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !service.DepositEnabled() || service.WithdrawEnabled() {
+		t.Fatalf("unexpected availability: deposit=%v withdraw=%v", service.DepositEnabled(), service.WithdrawEnabled())
+	}
+	for _, direction := range []string{"deposit", "withdraw"} {
+		request := httptest.NewRequest(http.MethodPost, "/v1/funding/quote",
+			strings.NewReader(`{"direction":"`+direction+`","owner":"`+testWallet+`","amount":"10"}`))
+		response := httptest.NewRecorder()
+		service.ServeQuote(response, request, func() bool { return false })
+		if response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), "funding_disabled") {
+			t.Fatalf("%s quote bypassed its release gate: %d %s", direction, response.Code, response.Body)
+		}
+	}
+	t.Setenv("SPROUT_MAINNET_PILOT_WALLETS", "")
+	service, err = NewQuoteService("mainnet")
+	if err != nil || service.DepositEnabled() {
+		t.Fatalf("mainnet deposits require an explicit pilot wallet: %v, %v", service, err)
 	}
 }
 
@@ -92,7 +122,7 @@ func TestWithdrawalQuoteChecksNetworkAndSharedAvailabilityWithoutOps(t *testing.
 			"tokenToAvailableAfterMaintenance": [][]any{{0, "36.25000990"}},
 		})
 	})}
-	service := &QuoteService{mode: "mainnet", net: net, ready: true, withdrawProtocolFee: 300_000, reader: reader{client}, inflight: make(chan struct{}, 1)}
+	service := &QuoteService{mode: "mainnet", net: net, withdrawReady: true, withdrawProtocolFee: 300_000, reader: reader{client}, inflight: make(chan struct{}, 1)}
 	rr := httptest.NewRecorder()
 	req := httptest.NewRequest("POST", "/v1/funding/quote", strings.NewReader(`{"direction":"withdraw","owner":"`+testWallet+`","amount":"11"}`))
 	service.ServeQuote(rr, req, func() bool { t.Fatal("withdraw consulted ops configuration"); return false })

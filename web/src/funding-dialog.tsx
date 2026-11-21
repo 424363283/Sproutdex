@@ -173,6 +173,7 @@ export default function FundingDialog({ mode, owner, view, availability, getProv
   const route = fundingRoutes[mode];
   const deposit = view === 'deposit';
   const enabled = deposit ? availability?.depositEnabled : availability?.withdrawEnabled;
+  const officialDepositAvailable = deposit && mode === 'mainnet' && !enabled;
   const direction = deposit ? '存入保证金' : '提取 USDC';
   const connectedToChain = chainId === route.chain.id;
   const showProgress = view === 'history' || Boolean(submitted);
@@ -338,12 +339,15 @@ export default function FundingDialog({ mode, owner, view, availability, getProv
         {signing && <p className="funding-secondary" role="status">{signing}</p>}
         <div className="funding-actions">
           <Button onClick={onHistory} disabled={busy}>充提进度</Button>
+          {officialDepositAvailable && <Button type="primary" href="https://app.hyperliquid.xyz/trade" target="_blank"
+            rel="noopener noreferrer">前往 Hyperliquid 充值</Button>}
           {enabled && (quote
             ? (connectedToChain ? <Button type="primary" loading={busy} icon={deposit ? <ArrowDownToLine size={14} /> : <ArrowUpFromLine size={14} />}
               onClick={() => void send()}>{deposit ? '签名并充值' : '签名并提现'}</Button>
               : <Button type="primary" loading={busy} onClick={() => void switchChain()}>切换到 {route.chain.name}</Button>)
             : <Button type="primary" loading={busy} disabled={!validAmount} onClick={() => void estimate()}>获取报价</Button>)}
         </div>
+        {officialDepositAvailable && <p className="funding-secondary">在官方页面连接当前钱包并选择 Arbitrum USDC。到账后可回 Sprout 查看永续可用余额。</p>}
       </div>}
   </Modal>;
 }

@@ -82,6 +82,7 @@ pnpm dev --host 127.0.0.1
 | `SPROUT_OPS_URL` | 网关读取已审批版本的内部运营服务地址，本地为 `http://127.0.0.1:8081` |
 | `SPROUT_ARBITRUM_RPC_URL`、`SPROUT_HYPEREVM_RPC_URL` | 主网只读 RPC，运营服务和网关均需配置 |
 | `SPROUT_ARBITRUM_TESTNET_RPC_URL`、`SPROUT_HYPEREVM_TESTNET_RPC_URL` | 测试网只读 RPC，选择测试网时使用 |
+| `SPROUT_DEPOSIT_READY=true` | 独立启用充值网关。主网仍需发布站内充值配置，并将钱包加入灰度 |
 | `SPROUT_FUNDING_READY=true` | 已核对链、费用和钱包验收结果后，由部署开启当前网络的充提能力 |
 | `SPROUT_CORE_WITHDRAW_PROTOCOL_FEE` | 部署时独立核对的协议出金收费，USDC 十进制字符串。跨链费另外从合约读取 |
 | `SPROUT_CORE_ACTIVATION_RESERVE` | 出金预览的首次操作预留，默认 1 USDC，实收以链上证据为准 |

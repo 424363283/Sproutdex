@@ -18,7 +18,8 @@ const pilotAmount = 100 * microUSDC
 type QuoteService struct {
 	mode                string
 	net                 network
-	ready               bool
+	depositReady        bool
+	withdrawReady       bool
 	pilot               map[string]struct{}
 	withdrawProtocolFee uint64
 	activationReserve   uint64
@@ -29,23 +30,32 @@ type QuoteService struct {
 func NewQuoteService(mode string) (*QuoteService, error) {
 	net, valid := findNetwork(mode)
 	service := &QuoteService{mode: mode, net: net, reader: newReader(), pilot: make(map[string]struct{}), inflight: make(chan struct{}, 16)}
-	if !valid || os.Getenv("SPROUT_FUNDING_READY") != "true" {
+	if !valid {
+		return service, nil
+	}
+	service.withdrawReady = os.Getenv("SPROUT_FUNDING_READY") == "true"
+	service.depositReady = service.withdrawReady || os.Getenv("SPROUT_DEPOSIT_READY") == "true"
+	if !service.depositReady {
 		return service, nil
 	}
 	if net.arbitrumRPC == "" || net.coreRPC == "" {
 		return nil, errors.New("funding requires both RPC URLs for the configured network")
 	}
-	protocolFee, err := units(os.Getenv("SPROUT_CORE_WITHDRAW_PROTOCOL_FEE"), 6)
-	if err != nil || protocolFee > 10*microUSDC {
-		return nil, errors.New("configure a reviewed SPROUT_CORE_WITHDRAW_PROTOCOL_FEE between 0 and 10 USDC")
-	}
-	reserve := os.Getenv("SPROUT_CORE_ACTIVATION_RESERVE")
-	if reserve == "" {
-		reserve = "1"
-	}
-	activation, err := units(reserve, 6)
-	if err != nil || activation > microUSDC {
-		return nil, errors.New("SPROUT_CORE_ACTIVATION_RESERVE must be between 0 and 1 USDC")
+	if service.withdrawReady {
+		protocolFee, err := units(os.Getenv("SPROUT_CORE_WITHDRAW_PROTOCOL_FEE"), 6)
+		if err != nil || protocolFee > 10*microUSDC {
+			return nil, errors.New("configure a reviewed SPROUT_CORE_WITHDRAW_PROTOCOL_FEE between 0 and 10 USDC")
+		}
+		reserve := os.Getenv("SPROUT_CORE_ACTIVATION_RESERVE")
+		if reserve == "" {
+			reserve = "1"
+		}
+		activation, err := units(reserve, 6)
+		if err != nil || activation > microUSDC {
+			return nil, errors.New("SPROUT_CORE_ACTIVATION_RESERVE must be between 0 and 1 USDC")
+		}
+		service.withdrawProtocolFee = protocolFee
+		service.activationReserve = activation
 	}
 	for _, address := range strings.Split(os.Getenv("SPROUT_MAINNET_PILOT_WALLETS"), ",") {
 		address = strings.ToLower(strings.TrimSpace(address))
@@ -57,16 +67,13 @@ func NewQuoteService(mode string) (*QuoteService, error) {
 		}
 		service.pilot[address] = struct{}{}
 	}
-	service.ready = true
-	service.withdrawProtocolFee = protocolFee
-	service.activationReserve = activation
 	return service, nil
 }
 
-func (s *QuoteService) WithdrawEnabled() bool { return s.ready }
+func (s *QuoteService) WithdrawEnabled() bool { return s.withdrawReady }
 
 func (s *QuoteService) DepositEnabled() bool {
-	return s.ready && (s.mode == "testnet" || len(s.pilot) > 0)
+	return s.depositReady && (s.mode == "testnet" || len(s.pilot) > 0)
 }
 
 type quoteRequest struct {
@@ -119,7 +126,8 @@ func (s *QuoteService) ServeQuote(w http.ResponseWriter, r *http.Request, deposi
 		quoteError(w, http.StatusBadRequest, "invalid_amount")
 		return
 	}
-	if !s.ready || (input.Direction == "deposit" && (!s.DepositEnabled() || !depositEnabled())) {
+	if (input.Direction == "deposit" && (!s.DepositEnabled() || !depositEnabled())) ||
+		(input.Direction == "withdraw" && !s.WithdrawEnabled()) {
 		quoteError(w, http.StatusForbidden, "funding_disabled")
 		return
 	}

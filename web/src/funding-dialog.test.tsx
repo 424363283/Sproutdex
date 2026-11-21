@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Hex } from 'viem';
 import FundingDialog from './funding-dialog';
-import { fundingRoutes, getFundingQuote, submitFundingDeposit, submitFundingWithdrawal, type FundingDirection } from './funding';
+import { fundingRoutes, fundingWalletChain, getFundingQuote, submitFundingDeposit, submitFundingWithdrawal } from './funding';
 import type { TransferIdentity } from './funding-tracking';
 
 vi.mock('./funding', async importOriginal => ({
@@ -56,17 +56,19 @@ async function click(label: string) {
 }
 
 describe('funding dialog', () => {
-  it.each(['deposit', 'withdraw'] as const)('shows live progress and refreshes equity after %s is credited', async (direction: FundingDirection) => {
+  it.each([['testnet', 'deposit'], ['testnet', 'withdraw'], ['mainnet', 'deposit']] as const)(
+    'shows progress and refreshes equity for %s %s', async (mode, direction) => {
     const deposit = direction === 'deposit';
+    vi.mocked(fundingWalletChain).mockResolvedValue(fundingRoutes[mode].chain.id);
     let credited = false;
     let registered: TransferIdentity | undefined;
     const observed = () => ({
-      ...registered, id: 'transfer-fixture', address: owner, mode: 'testnet',
+      ...registered, id: 'transfer-fixture', address: owner, mode,
       status: credited ? 'credited' : 'bridging',
       amount: '5', receivedAmount: credited ? '4.7' : undefined, createdAt: new Date().toISOString(),
     });
     vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
-      if (url === '/v1/session') return Response.json({ mode: 'testnet', address: owner });
+      if (url === '/v1/session') return Response.json({ mode, address: owner });
       if (url !== '/v1/funding/transfers') throw new Error('Unexpected request ' + url);
       if (options?.method === 'POST') {
         registered = JSON.parse(String(options.body)) as TransferIdentity;
@@ -75,7 +77,7 @@ describe('funding dialog', () => {
       return Response.json({ items: registered ? [observed()] : [] });
     }));
     vi.mocked(getFundingQuote).mockResolvedValue({
-      mode: 'testnet', direction, owner, chainId: fundingRoutes.testnet.chain.id,
+      mode, direction, owner, chainId: fundingRoutes[mode].chain.id,
       amount: '5', netAmount: '4.7', fee: '0.3', maxFee: '0.3', expiresAt: Date.now() + 30000,
       feeBreakdown: { forwarding: '0.2', protocol: '0.1', activation: '0' },
       ...(deposit ? { minFinalityThreshold: 1000 } : { sourceDex: 'spot' as const, availableAmount: '25' }),
@@ -87,8 +89,8 @@ describe('funding dialog', () => {
     vi.mocked(submitFundingWithdrawal).mockImplementation(async (_, __, onSubmit) => { onSubmit(coreNonce); });
     const onBalanceChange = vi.fn();
     await act(async () => {
-      root.render(<FundingDialog mode="testnet" owner={owner} view={direction}
-        availability={{ depositEnabled: true, withdrawEnabled: true }} getProvider={() => undefined}
+      root.render(<FundingDialog mode={mode} owner={owner} view={direction}
+        availability={{ depositEnabled: true, withdrawEnabled: mode === 'testnet' }} getProvider={() => undefined}
         onClose={vi.fn()} onHistory={vi.fn()} onRefreshAvailability={vi.fn()} onBalanceChange={onBalanceChange} />);
     });
     const amount = modal().querySelector<HTMLInputElement>('#funding-amount')!;
@@ -112,7 +114,7 @@ describe('funding dialog', () => {
     expect(onBalanceChange).toHaveBeenCalledOnce();
   });
 
-  it('makes a closed gateway refreshable without exposing a money action', async () => {
+  it('shows the official Hyperliquid deposit link while keeping the gated form closed', async () => {
     const refresh = vi.fn();
     await act(async () => {
       root.render(<FundingDialog mode="mainnet" owner={owner} view="deposit"
@@ -121,6 +123,9 @@ describe('funding dialog', () => {
     });
     expect(modal().textContent).toContain('存入保证金当前未开放');
     expect(modal().querySelector('#funding-amount')).toBeNull();
+    const officialLink = [...modal().querySelectorAll('a')].find(link => link.textContent?.trim() === '前往 Hyperliquid 充值');
+    expect(officialLink?.href).toBe('https://app.hyperliquid.xyz/trade');
+    expect(officialLink?.target).toBe('_blank');
     await click('刷新配置');
     expect(refresh).toHaveBeenCalledOnce();
     expect(getFundingQuote).not.toHaveBeenCalled();
