@@ -165,6 +165,19 @@ export async function getFundingQuote(mode: LiveMode, direction: FundingDirectio
   return validateFundingQuote(body, mode, direction, owner, amount);
 }
 
+export async function readWithdrawableBalance(mode: LiveMode, owner: Address, signal: AbortSignal) {
+  const query = new URLSearchParams({ owner });
+  const response = await fetch('/v1/funding/withdrawable?' + query, {
+    signal: AbortSignal.any([signal, AbortSignal.timeout(14_000)]), cache: 'no-store', headers: { 'X-DEX-Mode': mode },
+  });
+  if (!response.ok) throw new FundingError('暂时无法读取可提余额。');
+  const result = await response.json() as { mode?: string; owner?: string; availableAmount?: string };
+  if (result.mode !== mode || result.owner?.toLowerCase() !== owner.toLowerCase() || result.availableAmount === undefined) {
+    throw new FundingError('可提余额与当前钱包或网络不匹配。');
+  }
+  return canonicalUSDC(result.availableAmount);
+}
+
 export function walletDeclined(error: unknown): boolean {
   for (let i = 0; error instanceof Error && i < 8; i++, error = error.cause) {
     if (('code' in error && error.code === 4001) || /user rejected|user denied|request rejected/i.test(error.message)) return true;

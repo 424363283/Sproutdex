@@ -192,6 +192,43 @@ func TestWithdrawalQuoteChecksNetworkAndSharedAvailabilityWithoutOps(t *testing.
 		got.SourceDex == nil || *got.SourceDex != "spot" || got.AvailableAmount != "36.250009" || got.NetAmount != "10.5" {
 		t.Fatalf("withdrawal quote %d %s", rr.Code, rr.Body)
 	}
+	rr = httptest.NewRecorder()
+	service.ServeWithdrawalAvailability(rr, httptest.NewRequest("GET", "/v1/funding/withdrawable?owner="+testWallet, nil))
+	var balances map[string]string
+	if err := json.Unmarshal(rr.Body.Bytes(), &balances); err != nil || rr.Code != 200 ||
+		balances["availableAmount"] != got.AvailableAmount || balances["owner"] != testWallet {
+		t.Fatalf("withdrawal availability %d %s", rr.Code, rr.Body)
+	}
+}
+
+func TestWithdrawalAvailabilityUsesOneSource(t *testing.T) {
+	net, _ := findNetwork("mainnet")
+	client := &http.Client{Transport: testTransport(func(req *http.Request) *http.Response {
+		var input struct{ Type string }
+		if err := json.NewDecoder(req.Body).Decode(&input); err != nil {
+			t.Fatal(err)
+		}
+		switch input.Type {
+		case "userAbstraction":
+			return response("disabled")
+		case "clearinghouseState":
+			return response(map[string]string{"withdrawable": "17.00000009"})
+		case "spotClearinghouseState":
+			return response(map[string]any{"balances": []any{map[string]any{"coin": "USDC", "token": 0, "total": "21.0", "hold": "1.0"}}})
+		default:
+			t.Fatalf("unexpected request %q", input.Type)
+			return nil
+		}
+	})}
+	service := &QuoteService{mode: "mainnet", net: net, withdrawReady: true, reader: reader{client}, inflight: make(chan struct{}, 1)}
+	recorder := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/v1/funding/withdrawable?owner="+testWallet, nil)
+	service.ServeWithdrawalAvailability(recorder, req)
+	var result map[string]string
+	if err := json.Unmarshal(recorder.Body.Bytes(), &result); err != nil || recorder.Code != http.StatusOK ||
+		result["availableAmount"] != "20" {
+		t.Fatalf("expected a single source balance: %d %s", recorder.Code, recorder.Body)
+	}
 }
 
 func TestUniqueCoreLedgerLinkRejectsCompetingDeposits(t *testing.T) {

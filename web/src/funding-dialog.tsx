@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Input, Modal, Tag } from 'antd';
-import { ArrowDownToLine, ArrowUpFromLine, CircleDollarSign, FileClock, RefreshCw, Wallet } from 'lucide-react';
+import { Alert, Button, Input, Modal, Tag, Tooltip } from 'antd';
+import { ArrowDownToLine, ArrowUpFromLine, Check, CircleDollarSign, Copy, FileClock, RefreshCw, Wallet } from 'lucide-react';
 import { EmptyState } from './empty-state';
 import {
-  FundingError, formatFundingLink, fundingHash, fundingRoutes, fundingWalletChain, getFundingQuote, parseUSDC, readFundingBalance,
+  FundingError, formatFundingLink, fundingHash, fundingRoutes, fundingWalletChain, getFundingQuote, parseUSDC, readFundingBalance, readWithdrawableBalance,
   submitFundingDeposit, submitFundingWithdrawal, switchFundingChain, walletDeclined,
   type DepositAttempt, type FundingAvailability, type FundingProvider, type FundingQuote, type FundingView,
 } from './funding';
@@ -38,6 +38,43 @@ const stageColor: Partial<Record<TransferStatus, string>> = {
   credited: 'success', needs_review: 'warning', failed: 'error', bridging: 'processing',
 };
 const money = (amount: string) => amount + ' USDC';
+
+function FundingDestination({ owner, deposit, network, testnet }: {
+  owner: Address; deposit: boolean; network: string; testnet: boolean;
+}) {
+  const [copied, setCopied] = useState(false);
+  const [showAddress, setShowAddress] = useState(false);
+
+  async function copyAddress() {
+    try {
+      await navigator.clipboard.writeText(owner);
+      setCopied(true);
+    } catch {
+      setShowAddress(true);
+    }
+  }
+
+  return <dl className="funding-destination">
+    <div>
+      <dt>资产</dt>
+      <dd><span className="funding-token">原生 USDC</span></dd>
+    </div>
+    <div>
+      <dt>{deposit ? '充值网络' : '到账网络'}</dt>
+      <dd>{network}{testnet && <span className="funding-testnet">测试网</span>}</dd>
+    </div>
+    <div className="funding-destination-account">
+      <dt>{deposit ? '到账账户' : '收款钱包'}</dt>
+      <dd>
+        <Tooltip title={owner}>
+          <code aria-label={owner} tabIndex={0}>{showAddress ? owner : owner.slice(0, 8) + '…' + owner.slice(-6)}</code>
+        </Tooltip>
+        <Button type="text" className="funding-copy" aria-label={copied ? '钱包地址已复制' : '复制钱包地址'}
+          icon={copied ? <Check size={15} /> : <Copy size={15} />} onClick={() => void copyAddress()} />
+      </dd>
+    </div>
+  </dl>;
+}
 
 function disabledFundingDescription(deposit: boolean, availability?: FundingAvailability) {
   if (!availability) return '请刷新配置后再试。';
@@ -186,15 +223,23 @@ export default function FundingDialog({ mode, owner, view, availability, getProv
   const direction = deposit ? '存入保证金' : '提取 USDC';
   const connectedToChain = chainId === route.chain.id;
   const showProgress = view === 'history' || Boolean(submitted);
-  let validAmount = false;
-  try { validAmount = parseUSDC(amount.trim()) > 0n; } catch { /* Wait for a valid amount. */ }
+  let parsedAmount = 0n;
+  let parsedBalance: bigint | undefined;
+  try { parsedAmount = parseUSDC(amount.trim()); } catch { /* Wait for a valid amount. */ }
+  try { if (balance !== undefined) parsedBalance = parseUSDC(balance); } catch { /* The transaction will recheck the balance. */ }
+  const validAmount = parsedAmount > 0n;
+  const invalidAmount = Boolean(amount.trim()) && !validAmount;
+  const insufficientBalance = validAmount && parsedBalance !== undefined && parsedAmount > parsedBalance;
+  const amountMessage = invalidAmount ? '输入大于零的金额，最多 6 位小数。'
+    : insufficientBalance ? (deposit ? '钱包中的原生 USDC 余额不足。' : '金额超过当前可提余额。')
+      : !deposit && parsedBalance === 0n ? '当前交易账户暂无可提取的 USDC。' : undefined;
 
   useEffect(() => {
     if (showProgress || !enabled) return;
     return pollWhenVisible(async signal => {
       const results = await Promise.allSettled([
         fundingWalletChain(getProvider, owner),
-        deposit ? readFundingBalance(mode, owner) : Promise.resolve(undefined),
+        deposit ? readFundingBalance(mode, owner) : readWithdrawableBalance(mode, owner, signal),
       ]);
       if (signal.aborted) return 15_000;
       setChainId(results[0]?.status === 'fulfilled' ? results[0].value : undefined);
@@ -220,11 +265,7 @@ export default function FundingDialog({ mode, owner, view, availability, getProv
   }
 
   async function estimate() {
-    if (view === 'history' || !enabled || !validAmount || locked.current) return;
-    if (deposit && balance !== undefined && parseUSDC(amount.trim()) > parseUSDC(balance)) {
-      setError('钱包中的原生 USDC 余额不足。');
-      return;
-    }
+    if (view === 'history' || !enabled || !validAmount || insufficientBalance || locked.current) return;
     locked.current = true;
     setBusy(true);
     setError('');
@@ -259,7 +300,7 @@ export default function FundingDialog({ mode, owner, view, availability, getProv
   }
 
   async function send() {
-    if (view === 'history' || !enabled || !quote || locked.current) return;
+    if (view === 'history' || !enabled || !quote || insufficientBalance || locked.current) return;
     locked.current = true;
     setBusy(true);
     setError('');
@@ -307,52 +348,58 @@ export default function FundingDialog({ mode, owner, view, availability, getProv
     }
   }
 
-  return <Modal title={view === 'history' ? '充提进度' : submitted ? direction + '进度' : direction} open width={showProgress ? 560 : 490}
+  const title = showProgress ? (view === 'history' ? '充提进度' : direction + '进度') : (
+    <span className="funding-heading">
+      <span className="funding-emblem">{deposit ? <CircleDollarSign size={25} aria-hidden /> : <ArrowUpFromLine size={25} aria-hidden />}</span>
+      <span>
+        <strong>{direction}</strong>
+        <span className="funding-subtitle">{deposit ? '从 Arbitrum 钱包存入 Hyperliquid 交易账户' : '从交易账户提取至当前连接的钱包'}</span>
+      </span>
+    </span>
+  );
+
+  return <Modal title={title} open centered width={showProgress ? 560 : 480}
     footer={null} closable={!busy} keyboard={!busy} mask={{ closable: !busy }}
-    onCancel={busy ? undefined : onClose} className="sprout-funding-modal">
+    onCancel={busy ? undefined : onClose} className={'sprout-funding-modal' + (view === 'withdraw' ? ' funding-withdraw-modal' : '')}>
     {showProgress ? <FundingHistory mode={mode} owner={owner} getProvider={getProvider}
       focus={submitted} onHistory={onHistory} onBalanceChange={onBalanceChange} /> : <div className="funding-form">
-      <div className="funding-intro">
-        <span className="funding-emblem"><CircleDollarSign size={26} /></span>
-        <div><strong>{deposit ? '将 USDC 存入你的链上交易账户' : '将 USDC 提取回你的钱包'}</strong>
-          <p>{mode === 'testnet' ? '此操作使用测试资产。' : '你的钱包会确认这笔链上操作。'}</p></div>
-      </div>
-      <dl className="funding-details">
-        <div><dt>资产</dt><dd>原生 USDC</dd></div>
-        <div><dt>{deposit ? '充值网络' : '到账网络'}</dt><dd>{route.chain.name}</dd></div>
-        <div><dt>收款钱包</dt><dd><code>{owner}</code></dd></div>
-        {deposit && enabled && <div><dt>钱包余额</dt><dd>{balance === undefined ? '待查询' : money(balance)}</dd></div>}
-        {quote?.availableAmount && !deposit && <div><dt>可提余额</dt><dd>{money(quote.availableAmount)}</dd></div>}
-        {quote && !deposit && <div><dt>资金来源</dt><dd>{quote.sourceDex === 'spot' ? '现货或统一账户' : '原生永续账户'}</dd></div>}
-      </dl>
+      <FundingDestination owner={owner} deposit={deposit} network={route.chain.name} testnet={mode === 'testnet'} />
       {enabled ? <>
-          <label htmlFor="funding-amount">金额</label>
-          <Input id="funding-amount" inputMode="decimal" placeholder="0.00" value={amount} maxLength={20}
-            suffix="USDC" disabled={busy} status={amount.trim() && !validAmount ? 'error' : undefined}
-            aria-describedby={amount.trim() && !validAmount ? 'funding-amount-help' : undefined}
-            onChange={event => changeAmount(event.target.value)} />
-          {amount.trim() && !validAmount && <p id="funding-amount-help" className="funding-secondary">
-            输入大于零的金额，最多 6 位小数。
-          </p>}
+          <div className="funding-amount-section" data-amount-warning={invalidAmount || insufficientBalance || undefined}>
+            <div className="funding-amount-heading">
+              <label htmlFor="funding-amount">{deposit ? '充值金额' : '提现金额'}</label>
+              <span className="funding-balance">{deposit ? '钱包余额' : '单笔可提余额'} <strong>{balance === undefined ? '待查询' : money(balance)}</strong></span>
+            </div>
+            <Input id="funding-amount" className="funding-amount-input" inputMode="decimal" placeholder="0.00" value={amount} maxLength={20}
+              suffix={<span className="funding-amount-unit">USDC</span>} disabled={busy}
+              status={invalidAmount ? 'error' : insufficientBalance ? 'warning' : undefined}
+              aria-describedby={amountMessage ? 'funding-amount-help' : undefined}
+              onChange={event => changeAmount(event.target.value)} />
+            {amountMessage && <p id="funding-amount-help" className={invalidAmount || insufficientBalance ? 'funding-amount-help' : 'funding-balance-note'}
+              role="status">{amountMessage}</p>}
+          </div>
           {quote && <dl className="funding-details funding-fee-breakdown">
+            <div className="funding-quote-total"><dt>预计到账</dt><dd><strong>{money(quote.netAmount)}</strong></dd></div>
+            {!deposit && <div><dt>资金来源</dt><dd>{quote.sourceDex === 'spot' ? '现货或统一账户' : '原生永续账户'}</dd></div>}
             <div><dt>转发费</dt><dd>{money(quote.feeBreakdown.forwarding)}</dd></div>
             <div><dt>协议费</dt><dd>{money(quote.feeBreakdown.protocol)}</dd></div>
             {quote.feeBreakdown.activation !== '0' && <div><dt>{deposit ? '账户激活费' : '激活费预留'}</dt><dd>{money(quote.feeBreakdown.activation)}</dd></div>}
-            <div><dt>预计到账</dt><dd><strong>{money(quote.netAmount)}</strong></dd></div>
           </dl>}
-          {deposit && <p className="funding-secondary">网络 Gas 以钱包报价为准。</p>}
+          {deposit && <p className="funding-network-note">网络 Gas 以钱包报价为准。</p>}
         </> : <Alert type="info" showIcon title={availability ? direction + '当前未开放' : '暂时无法核对充提配置'}
           description={disabledFundingDescription(deposit, availability)}
           action={<Button onClick={onRefreshAvailability}>刷新配置</Button>} />}
         {error && <Alert type="warning" showIcon title={error} />}
         {signing && <p className="funding-secondary" role="status">{signing}</p>}
         <div className="funding-actions">
-          <Button onClick={onHistory} disabled={busy}>充提进度</Button>
+          <Button icon={<FileClock size={15} />} onClick={onHistory} disabled={busy}>充提进度</Button>
           {enabled && (quote
             ? (connectedToChain ? <Button type="primary" loading={busy} icon={deposit ? <ArrowDownToLine size={14} /> : <ArrowUpFromLine size={14} />}
-              onClick={() => void send()}>{deposit ? '签名并充值' : '签名并提现'}</Button>
+              disabled={insufficientBalance} onClick={() => void send()}>{deposit ? '签名并充值' : '签名并提现'}</Button>
               : <Button type="primary" loading={busy} onClick={() => void switchChain()}>切换到 {route.chain.name}</Button>)
-            : <Button type="primary" loading={busy} disabled={!validAmount} onClick={() => void estimate()}>获取报价</Button>)}
+            : <Button type="primary" loading={busy} disabled={!validAmount || insufficientBalance} onClick={() => void estimate()}>
+              {deposit ? '获取报价' : '获取提现报价'}
+            </Button>)}
         </div>
       </div>}
   </Modal>;

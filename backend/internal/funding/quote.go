@@ -78,6 +78,35 @@ func (s *QuoteService) DepositEnabled() bool {
 	return s.depositReady && (s.mode == "testnet" || s.mainnetPublic || len(s.pilot) > 0)
 }
 
+func (s *QuoteService) ServeWithdrawalAvailability(w http.ResponseWriter, r *http.Request) {
+	if !s.WithdrawEnabled() {
+		quoteError(w, http.StatusForbidden, "funding_disabled")
+		return
+	}
+	owner := strings.ToLower(r.URL.Query().Get("owner"))
+	if !validOwner(owner) {
+		quoteError(w, http.StatusBadRequest, "invalid_owner")
+		return
+	}
+	select {
+	case s.inflight <- struct{}{}:
+		defer func() { <-s.inflight }()
+	default:
+		quoteError(w, http.StatusServiceUnavailable, "funding_unavailable")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	defer cancel()
+	balances, err := s.withdrawalBalances(ctx, owner, 0)
+	if err != nil {
+		quoteError(w, http.StatusServiceUnavailable, "funding_unavailable")
+		return
+	}
+	writeQuote(w, http.StatusOK, map[string]string{
+		"mode": s.mode, "owner": owner, "availableAmount": usdc(max(balances.perp, balances.spot), 6),
+	})
+}
+
 type quoteRequest struct {
 	Direction string `json:"direction"`
 	Owner     string `json:"owner"`
@@ -308,9 +337,13 @@ func (s *QuoteService) withdrawQuote(ctx context.Context, result *quote, amount 
 	if amount <= totalFee {
 		return "fee_exceeds_amount"
 	}
-	source, available, err := s.withdrawable(ctx, result.Owner, amount)
+	balances, err := s.withdrawalBalances(ctx, result.Owner, amount)
 	if err != nil {
 		return "funding_unavailable"
+	}
+	source, available := "spot", balances.spot
+	if balances.perp >= amount {
+		source, available = "", balances.perp
 	}
 	if amount > available {
 		return "insufficient_available"
@@ -324,26 +357,30 @@ func (s *QuoteService) withdrawQuote(ctx context.Context, result *quote, amount 
 	return ""
 }
 
-func (s *QuoteService) withdrawable(ctx context.Context, owner string, requested uint64) (string, uint64, error) {
+type withdrawalBalances struct{ perp, spot uint64 }
+
+func (s *QuoteService) withdrawalBalances(ctx context.Context, owner string, requested uint64) (withdrawalBalances, error) {
+	var balances withdrawalBalances
 	var abstraction string
 	if err := s.info(ctx, s.net, "userAbstraction", owner, &abstraction); err != nil {
-		return "", 0, err
+		return balances, err
 	}
 	shared := abstraction == "unifiedAccount" || abstraction == "portfolioMargin"
 	if !shared {
 		if abstraction != "disabled" && abstraction != "default" {
-			return "", 0, errors.New("unsupported trading account mode")
+			return balances, errors.New("unsupported trading account mode")
 		}
 		var perp struct{ Withdrawable string }
 		if err := s.info(ctx, s.net, "clearinghouseState", owner, &perp); err != nil {
-			return "", 0, err
+			return balances, err
 		}
 		amount, err := units(perp.Withdrawable, 8)
 		if err != nil {
-			return "", 0, err
+			return balances, err
 		}
-		if amount/100 >= requested {
-			return "", amount / 100, nil
+		balances.perp = amount / 100
+		if requested > 0 && balances.perp >= requested {
+			return balances, nil
 		}
 	}
 	var spot struct {
@@ -354,24 +391,23 @@ func (s *QuoteService) withdrawable(ctx context.Context, owner string, requested
 		TokenToAvailableAfterMaintenance [][]json.RawMessage
 	}
 	if err := s.info(ctx, s.net, "spotClearinghouseState", owner, &spot); err != nil {
-		return "", 0, err
+		return balances, err
 	}
-	var available uint64
 	for _, balance := range spot.Balances {
 		if balance.Token == 0 && balance.Coin == "USDC" {
 			total, tErr := units(balance.Total, 8)
 			hold, hErr := units(balance.Hold, 8)
 			if tErr != nil || hErr != nil {
-				return "", 0, errors.New("invalid account balances")
+				return balances, errors.New("invalid account balances")
 			}
 			if total > hold {
-				available = (total - hold) / 100
+				balances.spot = (total - hold) / 100
 			}
 			break
 		}
 	}
-	if !shared || available == 0 {
-		return "spot", available, nil
+	if !shared || balances.spot == 0 {
+		return balances, nil
 	}
 	for _, pair := range spot.TokenToAvailableAfterMaintenance {
 		if len(pair) != 2 || string(pair[0]) != "0" {
@@ -379,10 +415,11 @@ func (s *QuoteService) withdrawable(ctx context.Context, owner string, requested
 		}
 		var raw string
 		if err := json.Unmarshal(pair[1], &raw); err != nil {
-			return "", 0, err
+			return balances, err
 		}
 		value, err := units(raw, 8)
-		return "spot", min(available, value/100), err
+		balances.spot = min(balances.spot, value/100)
+		return balances, err
 	}
-	return "", 0, errors.New("available shared margin unavailable")
+	return balances, errors.New("available shared margin unavailable")
 }

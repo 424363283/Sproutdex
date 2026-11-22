@@ -138,3 +138,11 @@ func (s Server) fundingQuote(w http.ResponseWriter, r *http.Request) {
 		return snapshot != nil && snapshot.Funding.DepositEnabled
 	})
 }
+
+func (s Server) withdrawalAvailability(w http.ResponseWriter, r *http.Request) {
+	if s.Funding == nil {
+		reply(w, http.StatusForbidden, map[string]string{"error": "funding_disabled"})
+		return
+	}
+	s.Funding.ServeWithdrawalAvailability(w, r)
+}

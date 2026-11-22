@@ -33,6 +33,7 @@ func (s Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/markets", s.markets)
 	mux.HandleFunc("GET /v1/trading-config", s.tradingConfig)
 	mux.HandleFunc("POST /v1/funding/quote", s.fundingQuote)
+	mux.HandleFunc("GET /v1/funding/withdrawable", s.withdrawalAvailability)
 	mux.HandleFunc("GET /v1/market-summaries", marketSummaries(s.Hub))
 	mux.HandleFunc("GET /v1/markets/{symbol}/candles", s.candles)
 	mux.HandleFunc("GET /v1/markets/{symbol}/funding-history", s.fundingHistory)

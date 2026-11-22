@@ -4,13 +4,14 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Hex } from 'viem';
 import FundingDialog from './funding-dialog';
-import { fundingRoutes, fundingWalletChain, getFundingQuote, submitFundingDeposit, submitFundingWithdrawal } from './funding';
+import { fundingRoutes, fundingWalletChain, getFundingQuote, readWithdrawableBalance, submitFundingDeposit, submitFundingWithdrawal } from './funding';
 import type { TransferIdentity } from './funding-tracking';
 
 vi.mock('./funding', async importOriginal => ({
   ...await importOriginal<typeof import('./funding')>(),
   fundingWalletChain: vi.fn(async () => 421614),
   readFundingBalance: vi.fn(async () => '25'),
+  readWithdrawableBalance: vi.fn(async () => '25'),
   getFundingQuote: vi.fn(),
   submitFundingDeposit: vi.fn(),
   submitFundingWithdrawal: vi.fn(),
@@ -98,7 +99,8 @@ describe('funding dialog', () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(amount, '5');
       amount.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    await click('获取报价');
+    if (!deposit) expect(modal().textContent).toContain('单笔可提余额 25 USDC');
+    await click(deposit ? '获取报价' : '获取提现报价');
     expect(modal().textContent).toContain('预计到账');
     expect(modal().textContent).toContain('4.7 USDC');
     await click(deposit ? '签名并充值' : '签名并提现');
@@ -132,6 +134,43 @@ describe('funding dialog', () => {
     expect(refresh).toHaveBeenCalledOnce();
     await render(true);
     expect(modal().querySelector('#funding-amount')).toBeTruthy();
+    expect(getFundingQuote).not.toHaveBeenCalled();
+  });
+
+  it('shows the balance warning beside the amount before requesting a quote', async () => {
+    await act(async () => {
+      root.render(<FundingDialog mode="mainnet" owner={owner} view="deposit"
+        availability={{ depositEnabled: true, withdrawEnabled: false }} getProvider={() => undefined}
+        onClose={vi.fn()} onHistory={vi.fn()} onRefreshAvailability={vi.fn()} onBalanceChange={vi.fn()} />);
+    });
+    const amount = modal().querySelector<HTMLInputElement>('#funding-amount')!;
+    const quote = [...modal().querySelectorAll('button')].find(button => button.textContent?.trim() === '获取报价');
+    const change = async (value: string) => {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(amount, value);
+        amount.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    };
+    await change('26');
+    expect(modal().querySelector('#funding-amount-help')?.textContent).toContain('余额不足');
+    expect(quote?.disabled).toBe(true);
+    expect(getFundingQuote).not.toHaveBeenCalled();
+    await change('5');
+    expect(modal().querySelector('#funding-amount-help')).toBeNull();
+    expect(quote?.disabled).toBe(false);
+  });
+
+  it('explains a zero mainnet withdrawal balance without requiring a quote', async () => {
+    vi.mocked(readWithdrawableBalance).mockResolvedValueOnce('0');
+    await act(async () => {
+      root.render(<FundingDialog mode="mainnet" owner={owner} view="withdraw"
+        availability={{ depositEnabled: true, withdrawEnabled: true }} getProvider={() => undefined}
+        onClose={vi.fn()} onHistory={vi.fn()} onRefreshAvailability={vi.fn()} onBalanceChange={vi.fn()} />);
+    });
+    expect(modal().textContent).toContain('单笔可提余额 0 USDC');
+    expect(modal().textContent).toContain('当前交易账户暂无可提取的 USDC');
+    const quote = [...modal().querySelectorAll('button')].find(button => button.textContent?.trim() === '获取提现报价');
+    expect(quote?.disabled).toBe(true);
     expect(getFundingQuote).not.toHaveBeenCalled();
   });
 });
