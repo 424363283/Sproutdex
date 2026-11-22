@@ -57,6 +57,7 @@ func TestDepositOnlyDeploymentDoesNotRequireWithdrawalFees(t *testing.T) {
 	t.Setenv("SPROUT_HYPEREVM_RPC_URL", "https://hyperevm.example")
 	t.Setenv("SPROUT_CORE_WITHDRAW_PROTOCOL_FEE", "")
 	t.Setenv("SPROUT_MAINNET_PILOT_WALLETS", testWallet)
+	t.Setenv("SPROUT_MAINNET_PUBLIC_DEPOSITS", "")
 	service, err := NewQuoteService("mainnet")
 	if err != nil {
 		t.Fatal(err)
@@ -77,6 +78,66 @@ func TestDepositOnlyDeploymentDoesNotRequireWithdrawalFees(t *testing.T) {
 	service, err = NewQuoteService("mainnet")
 	if err != nil || service.DepositEnabled() {
 		t.Fatalf("mainnet deposits require an explicit pilot wallet: %v, %v", service, err)
+	}
+}
+
+func TestPublishedMainnetPublicDepositQuote(t *testing.T) {
+	t.Setenv("SPROUT_FUNDING_READY", "")
+	t.Setenv("SPROUT_DEPOSIT_READY", "true")
+	t.Setenv("SPROUT_MAINNET_PUBLIC_DEPOSITS", "true")
+	t.Setenv("SPROUT_MAINNET_PILOT_WALLETS", "")
+	t.Setenv("SPROUT_ARBITRUM_RPC_URL", "https://arbitrum.example")
+	t.Setenv("SPROUT_HYPEREVM_RPC_URL", "https://hyperevm.example")
+	service, err := NewQuoteService("mainnet")
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.client = &http.Client{Transport: testTransport(func(r *http.Request) *http.Response {
+		if r.Method == http.MethodGet {
+			return response([]map[string]any{{"finalityThreshold": 1000, "minimumFee": 0, "forwardFee": map[string]int{"high": 200000}}})
+		}
+		var rpc struct {
+			Method string
+			Params []json.RawMessage
+		}
+		if err := json.NewDecoder(r.Body).Decode(&rpc); err != nil {
+			t.Fatal(err)
+		}
+		if rpc.Method == "eth_chainId" {
+			if r.URL.Host == "arbitrum.example" {
+				return response(map[string]string{"result": "0xa4b1"})
+			}
+			return response(map[string]string{"result": "0x3e7"})
+		}
+		var args map[string]string
+		if err := json.Unmarshal(rpc.Params[0], &args); err != nil {
+			t.Fatal(err)
+		}
+		value := word(0)
+		switch {
+		case args["to"] == service.net.extension:
+			value = addressWord(service.net.token)
+		case args["to"] == service.net.forwarder:
+			value = addressWord(service.net.depositWallet)
+		case strings.HasPrefix(args["data"], "0x0e721e6e"):
+			value = word(1)
+		}
+		return response(map[string]string{"result": "0x" + value})
+	})}
+	makeQuote := func(published bool) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/v1/funding/quote", strings.NewReader(`{"direction":"deposit","owner":"`+testWallet+`","amount":"125"}`))
+		res := httptest.NewRecorder()
+		service.ServeQuote(res, req, func() bool { return published })
+		return res
+	}
+	if res := makeQuote(false); res.Code != http.StatusForbidden {
+		t.Fatalf("unpublished quote: %d %s", res.Code, res.Body)
+	}
+	res := makeQuote(true)
+	var got quote
+	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil || res.Code != http.StatusOK ||
+		got.Owner != testWallet || got.ChainID != 42161 || got.NetAmount != "124.8" || got.MaxFee != "0.2" {
+		t.Fatalf("public quote: %d %s", res.Code, res.Body)
 	}
 }
 

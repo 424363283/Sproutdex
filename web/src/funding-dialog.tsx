@@ -39,6 +39,16 @@ const stageColor: Partial<Record<TransferStatus, string>> = {
 };
 const money = (amount: string) => amount + ' USDC';
 
+function disabledFundingDescription(deposit: boolean, availability?: FundingAvailability) {
+  if (!availability) return '请刷新配置后再试。';
+  if (!deposit) return '该网络的站内提现服务当前未启用。';
+  switch (availability.depositStatus) {
+    case 'awaiting_publication': return '运营配置发布后即可使用站内充值。';
+    case 'paused': return '该网络的站内充值已暂停，已提交的交易可在充提进度中查看。';
+    default: return '该网络的站内充值服务暂不可用，请稍后刷新配置。';
+  }
+}
+
 function displayError(error: unknown, fallback: string) {
   if (error instanceof FundingError) return error.message;
   return walletDeclined(error) ? '钱包操作已取消。' : fallback;
@@ -173,7 +183,6 @@ export default function FundingDialog({ mode, owner, view, availability, getProv
   const route = fundingRoutes[mode];
   const deposit = view === 'deposit';
   const enabled = deposit ? availability?.depositEnabled : availability?.withdrawEnabled;
-  const officialDepositAvailable = deposit && mode === 'mainnet' && !enabled;
   const direction = deposit ? '存入保证金' : '提取 USDC';
   const connectedToChain = chainId === route.chain.id;
   const showProgress = view === 'history' || Boolean(submitted);
@@ -333,21 +342,18 @@ export default function FundingDialog({ mode, owner, view, availability, getProv
           </dl>}
           {deposit && <p className="funding-secondary">网络 Gas 以钱包报价为准。</p>}
         </> : <Alert type="info" showIcon title={availability ? direction + '当前未开放' : '暂时无法核对充提配置'}
-          description={availability && (deposit && availability.withdrawEnabled ? '该网络的站内充值尚未启用。' : '当前网关尚未启用该网络的充提服务。')}
+          description={disabledFundingDescription(deposit, availability)}
           action={<Button onClick={onRefreshAvailability}>刷新配置</Button>} />}
         {error && <Alert type="warning" showIcon title={error} />}
         {signing && <p className="funding-secondary" role="status">{signing}</p>}
         <div className="funding-actions">
           <Button onClick={onHistory} disabled={busy}>充提进度</Button>
-          {officialDepositAvailable && <Button type="primary" href="https://app.hyperliquid.xyz/trade" target="_blank"
-            rel="noopener noreferrer">前往 Hyperliquid 充值</Button>}
           {enabled && (quote
             ? (connectedToChain ? <Button type="primary" loading={busy} icon={deposit ? <ArrowDownToLine size={14} /> : <ArrowUpFromLine size={14} />}
               onClick={() => void send()}>{deposit ? '签名并充值' : '签名并提现'}</Button>
               : <Button type="primary" loading={busy} onClick={() => void switchChain()}>切换到 {route.chain.name}</Button>)
             : <Button type="primary" loading={busy} disabled={!validAmount} onClick={() => void estimate()}>获取报价</Button>)}
         </div>
-        {officialDepositAvailable && <p className="funding-secondary">在官方页面连接当前钱包并选择 Arbitrum USDC。到账后可回 Sprout 查看永续可用余额。</p>}
       </div>}
   </Modal>;
 }

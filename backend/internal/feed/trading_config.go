@@ -90,10 +90,19 @@ func (c *PublishedConfig) fetch() (*publishedSnapshot, bool) {
 
 func (s Server) tradingConfig(w http.ResponseWriter, _ *http.Request) {
 	snapshot, available := s.Published.read()
-	depositEnabled := s.Funding != nil && s.Funding.DepositEnabled() && snapshot != nil && snapshot.Funding.DepositEnabled
+	depositStatus := "unavailable"
+	switch {
+	case available && s.Published != nil && snapshot == nil:
+		depositStatus = "awaiting_publication"
+	case snapshot != nil && !snapshot.Funding.DepositEnabled:
+		depositStatus = "paused"
+	case snapshot != nil && s.Funding != nil && s.Funding.DepositEnabled():
+		depositStatus = "enabled"
+	}
 	out := map[string]any{
-		"mode": s.Mode, "funding": map[string]bool{
-			"depositEnabled": depositEnabled, "withdrawEnabled": s.Funding != nil && s.Funding.WithdrawEnabled(),
+		"mode": s.Mode, "funding": map[string]any{
+			"depositEnabled": depositStatus == "enabled", "depositStatus": depositStatus,
+			"withdrawEnabled": s.Funding != nil && s.Funding.WithdrawEnabled(),
 		},
 	}
 	if available {

@@ -10,7 +10,11 @@ import type { Address, LiveMode } from './types';
 
 export type FundingDirection = 'deposit' | 'withdraw';
 export type FundingView = FundingDirection | 'history';
-export type FundingAvailability = { depositEnabled: boolean; withdrawEnabled: boolean };
+export type FundingAvailability = {
+  depositEnabled: boolean;
+  withdrawEnabled: boolean;
+  depositStatus?: 'enabled' | 'awaiting_publication' | 'paused' | 'unavailable';
+};
 export type FundingProvider = (owner: Address) => EIP1193Provider | undefined;
 export type FundingQuote = {
   mode: LiveMode;

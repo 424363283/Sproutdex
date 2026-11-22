@@ -20,6 +20,7 @@ type QuoteService struct {
 	net                 network
 	depositReady        bool
 	withdrawReady       bool
+	mainnetPublic       bool
 	pilot               map[string]struct{}
 	withdrawProtocolFee uint64
 	activationReserve   uint64
@@ -41,6 +42,7 @@ func NewQuoteService(mode string) (*QuoteService, error) {
 	if net.arbitrumRPC == "" || net.coreRPC == "" {
 		return nil, errors.New("funding requires both RPC URLs for the configured network")
 	}
+	service.mainnetPublic = mode == "mainnet" && os.Getenv("SPROUT_MAINNET_PUBLIC_DEPOSITS") == "true"
 	if service.withdrawReady {
 		protocolFee, err := units(os.Getenv("SPROUT_CORE_WITHDRAW_PROTOCOL_FEE"), 6)
 		if err != nil || protocolFee > 10*microUSDC {
@@ -73,7 +75,7 @@ func NewQuoteService(mode string) (*QuoteService, error) {
 func (s *QuoteService) WithdrawEnabled() bool { return s.withdrawReady }
 
 func (s *QuoteService) DepositEnabled() bool {
-	return s.depositReady && (s.mode == "testnet" || len(s.pilot) > 0)
+	return s.depositReady && (s.mode == "testnet" || s.mainnetPublic || len(s.pilot) > 0)
 }
 
 type quoteRequest struct {
@@ -132,7 +134,7 @@ func (s *QuoteService) ServeQuote(w http.ResponseWriter, r *http.Request, deposi
 		return
 	}
 	if input.Direction == "deposit" {
-		if s.mode == "mainnet" {
+		if s.mode == "mainnet" && !s.mainnetPublic {
 			if _, ok := s.pilot[input.Owner]; !ok {
 				quoteError(w, http.StatusForbidden, "not_in_pilot")
 				return
@@ -141,7 +143,7 @@ func (s *QuoteService) ServeQuote(w http.ResponseWriter, r *http.Request, deposi
 				quoteError(w, http.StatusBadRequest, "pilot_limit")
 				return
 			}
-		} else if amount > 1_000*microUSDC {
+		} else if s.mode == "testnet" && amount > 1_000*microUSDC {
 			quoteError(w, http.StatusBadRequest, "pilot_limit")
 			return
 		}

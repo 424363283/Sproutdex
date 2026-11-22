@@ -10,6 +10,10 @@ services:
         value: trade
       - key: DEX_MODE
         value: mainnet
+      - key: SPROUT_DEPOSIT_READY
+        value: "true"
+      - key: SPROUT_MAINNET_PUBLIC_DEPOSITS
+        value: "true"
       - key: SPROUT_EVENTS_SIMULATION
         value: "true"
       - key: SPROUT_OPS_INTERNAL_TOKEN

@@ -114,20 +114,24 @@ describe('funding dialog', () => {
     expect(onBalanceChange).toHaveBeenCalledOnce();
   });
 
-  it('shows the official Hyperliquid deposit link while keeping the gated form closed', async () => {
+  it('keeps users in Sprout when mainnet deposits are paused and opens the form after configuration refresh', async () => {
     const refresh = vi.fn();
-    await act(async () => {
-      root.render(<FundingDialog mode="mainnet" owner={owner} view="deposit"
-        availability={{ depositEnabled: false, withdrawEnabled: false }} getProvider={() => undefined}
-        onClose={vi.fn()} onHistory={vi.fn()} onRefreshAvailability={refresh} onBalanceChange={vi.fn()} />);
-    });
+    async function render(enabled: boolean) {
+      await act(async () => {
+        root.render(<FundingDialog mode="mainnet" owner={owner} view="deposit"
+          availability={{ depositEnabled: enabled, withdrawEnabled: false, depositStatus: enabled ? 'enabled' : 'paused' }} getProvider={() => undefined}
+          onClose={vi.fn()} onHistory={vi.fn()} onRefreshAvailability={refresh} onBalanceChange={vi.fn()} />);
+      });
+    }
+    await render(false);
     expect(modal().textContent).toContain('存入保证金当前未开放');
+    expect(modal().textContent).toContain('站内充值已暂停');
     expect(modal().querySelector('#funding-amount')).toBeNull();
-    const officialLink = [...modal().querySelectorAll('a')].find(link => link.textContent?.trim() === '前往 Hyperliquid 充值');
-    expect(officialLink?.href).toBe('https://app.hyperliquid.xyz/trade');
-    expect(officialLink?.target).toBe('_blank');
+    expect(modal().querySelector('a[href*="hyperliquid.xyz"]')).toBeNull();
     await click('刷新配置');
     expect(refresh).toHaveBeenCalledOnce();
+    await render(true);
+    expect(modal().querySelector('#funding-amount')).toBeTruthy();
     expect(getFundingQuote).not.toHaveBeenCalled();
   });
 });

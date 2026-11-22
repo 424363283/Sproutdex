@@ -82,11 +82,12 @@ pnpm dev --host 127.0.0.1
 | `SPROUT_OPS_URL` | 网关读取已审批版本的内部运营服务地址，本地为 `http://127.0.0.1:8081` |
 | `SPROUT_ARBITRUM_RPC_URL`、`SPROUT_HYPEREVM_RPC_URL` | 主网只读 RPC，运营服务和网关均需配置 |
 | `SPROUT_ARBITRUM_TESTNET_RPC_URL`、`SPROUT_HYPEREVM_TESTNET_RPC_URL` | 测试网只读 RPC，选择测试网时使用 |
-| `SPROUT_DEPOSIT_READY=true` | 独立启用充值网关。主网仍需发布站内充值配置，并将钱包加入灰度 |
+| `SPROUT_DEPOSIT_READY=true` | 启用充值网关。站内充值随对应网络的运营配置发布生效 |
+| `SPROUT_MAINNET_PUBLIC_DEPOSITS=true` | 允许已开放的主网站内充值服务向所有钱包报价 |
 | `SPROUT_FUNDING_READY=true` | 已核对链、费用和钱包验收结果后，由部署开启当前网络的充提能力 |
 | `SPROUT_CORE_WITHDRAW_PROTOCOL_FEE` | 部署时独立核对的协议出金收费，USDC 十进制字符串。跨链费另外从合约读取 |
 | `SPROUT_CORE_ACTIVATION_RESERVE` | 出金预览的首次操作预留，默认 1 USDC，实收以链上证据为准 |
-| `SPROUT_MAINNET_PILOT_WALLETS` | 主网入金灰度地址，逗号分隔，单笔上限 100 USDC |
+| `SPROUT_MAINNET_PILOT_WALLETS` | 灰度模式的主网充值地址，逗号分隔，单笔上限 100 USDC |
 
 生产使用独立管理域名和私有入口，网关通过内部令牌读取已发布的配置。交易域只转发钱包会话及自助充提记录路由到运营服务，配置读取、行情和资金报价仍使用网关。 [站点路由示例](deploy/nginx.conf.example)
 

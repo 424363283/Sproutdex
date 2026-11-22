@@ -286,7 +286,7 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
     </main>}>
       <Predictions key={mode + ':' + (desk.address ?? 'guest')} desk={desk} search={search} followPageLink={followPageLink} onConnect={openWallet}
         tradingEnabled={mode === 'mainnet' && catalog.confirmed}
-        onDeposit={tradingConfig?.funding?.depositEnabled ? () => openFunding('deposit') : undefined} />
+        onDeposit={() => openFunding('deposit')} />
     </Suspense> : eventPage ? <Suspense fallback={<main className="sprout-page-loading" role="status">
       <SproutIndicator size={82} /><span>正在加载事件合约</span>
     </main>}>

@@ -27,6 +27,8 @@ trap 'exit 143' TERM
 trap 'exit 130' INT
 
 export SPROUT_OPS_ADDR=127.0.0.1:8081
+export SPROUT_ARBITRUM_RPC_URL="${SPROUT_ARBITRUM_RPC_URL:-https://arb1.arbitrum.io/rpc}"
+export SPROUT_HYPEREVM_RPC_URL="${SPROUT_HYPEREVM_RPC_URL:-https://rpc.hyperliquid.xyz/evm}"
 case "$SPROUT_RENDER_ROLE" in
   trade)
     # This service exposes only the trade routes.

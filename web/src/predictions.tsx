@@ -21,7 +21,7 @@ type Props = {
   search: string;
   followPageLink: MouseEventHandler<HTMLElement>;
   onConnect: () => void;
-  onDeposit?: () => void;
+  onDeposit: () => void;
   tradingEnabled: boolean;
 };
 
@@ -183,7 +183,7 @@ function MarketDetail({ market, group, side, quote, feedFailed, prices, desk, on
 
 function PredictionTicket({ market, side, draft, setDraft, top, desk, onConnect, onDeposit, onTransfer }: {
   market: PredictionMarket; side: OutcomeSide; draft: PredictionDraft; setDraft: (draft: PredictionDraft) => void;
-  top?: string; desk: TradeDesk; onConnect: () => void; onDeposit?: () => void; onTransfer: () => void;
+  top?: string; desk: TradeDesk; onConnect: () => void; onDeposit: () => void; onTransfer: () => void;
 }) {
   const owner = desk.address;
   const coin = draft.direction === 'buy' ? market.quote : predictionAsset(market.id, side).token;
@@ -223,8 +223,7 @@ function PredictionTicket({ market, side, draft, setDraft, top, desk, onConnect,
       : <Button type="primary" htmlType="submit" loading={desk.busy} disabled={!amount || available === undefined || Boolean(overLimit || pending) ||
         (draft.tif === 'Ioc' && !top)}>{draft.direction === 'buy' ? '买入' : '卖出'} · {market.sides[side]}</Button>}
     {owner && <div className="prediction-funding">
-      {onDeposit && market.quote === 'USDC' ? <Button onClick={onDeposit}>充值 USDC</Button> :
-        <Button href="https://app.hyperliquid.xyz/trade" target="_blank" rel="noopener noreferrer">前往 Hyperliquid 充值</Button>}
+      {market.quote === 'USDC' && <Button onClick={onDeposit}>充值 USDC</Button>}
       {market.quote === 'USDC' && desk.accountMode === 'disabled' && <Button onClick={onTransfer}>划入现货</Button>}
     </div>}
     <p className="prediction-secondary">成交和结算手续费以 Hyperliquid 记录为准。</p>
