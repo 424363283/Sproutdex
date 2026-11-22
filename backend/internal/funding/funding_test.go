@@ -201,6 +201,55 @@ func TestWithdrawalQuoteChecksNetworkAndSharedAvailabilityWithoutOps(t *testing.
 	}
 }
 
+func TestWithdrawalAvailabilityRetriesTransientUpstreamFailure(t *testing.T) {
+	net, _ := findNetwork("mainnet")
+	attempts := 0
+	client := &http.Client{Transport: testTransport(func(req *http.Request) *http.Response {
+		var input struct{ Type string }
+		if err := json.NewDecoder(req.Body).Decode(&input); err != nil {
+			t.Fatal(err)
+		}
+		switch input.Type {
+		case "userAbstraction":
+			attempts++
+			if attempts == 1 {
+				reply := response(nil)
+				reply.StatusCode = http.StatusTooManyRequests
+				return reply
+			}
+			return response("unifiedAccount")
+		case "spotClearinghouseState":
+			return response(map[string]any{"balances": []any{}})
+		default:
+			t.Fatalf("unexpected request %q", input.Type)
+			return nil
+		}
+	})}
+	service := &QuoteService{mode: "mainnet", net: net, withdrawReady: true, reader: reader{client}, inflight: make(chan struct{}, 1)}
+	recorder := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/v1/funding/withdrawable?owner="+testWallet, nil)
+	service.ServeWithdrawalAvailability(recorder, req)
+	if recorder.Code != http.StatusOK || attempts != 2 || !strings.Contains(recorder.Body.String(), `"availableAmount":"0"`) {
+		t.Fatalf("expected recovered balance query: %d %s, %d attempts", recorder.Code, recorder.Body, attempts)
+	}
+}
+
+func TestWithdrawalInfoDoesNotRetryBadRequests(t *testing.T) {
+	net, _ := findNetwork("mainnet")
+	attempts := 0
+	upstream := reader{&http.Client{Transport: testTransport(func(*http.Request) *http.Response {
+		attempts++
+		reply := response(nil)
+		reply.StatusCode = http.StatusBadRequest
+		return reply
+	})}}
+	var value string
+	err := upstream.withdrawalInfo(context.Background(), net, "userAbstraction", testWallet, &value)
+	if err == nil || attempts != 1 {
+		t.Fatalf("expected failure after one request, got %v after %d requests", err, attempts)
+	}
+}
+
 func TestWithdrawalAvailabilityUsesOneSource(t *testing.T) {
 	net, _ := findNetwork("mainnet")
 	client := &http.Client{Transport: testTransport(func(req *http.Request) *http.Response {

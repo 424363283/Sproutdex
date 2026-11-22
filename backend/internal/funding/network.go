@@ -118,6 +118,23 @@ func abiAddress(data string, index int) string {
 
 type reader struct{ client *http.Client }
 
+type upstreamHTTPError struct {
+	status     int
+	retryAfter time.Duration
+}
+
+func (e upstreamHTTPError) Error() string { return fmt.Sprintf("upstream replied %d", e.status) }
+
+func retryAfter(value string) time.Duration {
+	if seconds, err := strconv.ParseInt(value, 10, 32); err == nil {
+		return time.Duration(seconds) * time.Second
+	}
+	if when, err := http.ParseTime(value); err == nil {
+		return time.Until(when)
+	}
+	return 0
+}
+
 func newReader() reader {
 	return reader{&http.Client{Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
@@ -148,7 +165,7 @@ func (r reader) request(ctx context.Context, endpoint string, data, out any) err
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("upstream replied %d", res.StatusCode)
+		return upstreamHTTPError{res.StatusCode, retryAfter(res.Header.Get("Retry-After"))}
 	}
 	return json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(out)
 }
@@ -192,4 +209,30 @@ func (r reader) call(ctx context.Context, endpoint, contract, data string) (stri
 
 func (r reader) info(ctx context.Context, net network, kind, address string, out any) error {
 	return r.request(ctx, net.coreAPI, map[string]any{"type": kind, "user": address}, out)
+}
+
+func (r reader) withdrawalInfo(ctx context.Context, net network, kind, address string, out any) error {
+	var err error
+	var upstream upstreamHTTPError
+	for _, backoff := range [...]time.Duration{0, 500 * time.Millisecond, 2 * time.Second} {
+		if delay := max(backoff, upstream.retryAfter); delay > 0 {
+			timer := time.NewTimer(delay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			case <-timer.C:
+			}
+		}
+		err = r.info(ctx, net, kind, address, out)
+		if !errors.As(err, &upstream) {
+			return err
+		}
+		switch upstream.status {
+		case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		default:
+			return err
+		}
+	}
+	return err
 }
