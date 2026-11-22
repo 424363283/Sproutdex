@@ -40,6 +40,11 @@ case "$SPROUT_RENDER_ROLE" in
     export SPROUT_PUSH_DATABASE_URL="${SPROUT_PUSH_DATABASE_URL:-$SPROUT_OPS_DATABASE_URL}"
     export SPROUT_PUSH_DATABASE_SCHEMA="${SPROUT_OPS_DATABASE_SCHEMA:-public}"
     export DEX_MODE="${DEX_MODE:-testnet}" DEX_ADDR=127.0.0.1:8080
+    # Use the same settings if this service was configured outside the Blueprint.
+    if [[ $DEX_MODE == mainnet && $RENDER_EXTERNAL_URL == https://sprout-perps-testnet.onrender.com ]]; then
+      export SPROUT_FUNDING_READY="${SPROUT_FUNDING_READY:-true}"
+      export SPROUT_CORE_WITHDRAW_PROTOCOL_FEE="${SPROUT_CORE_WITHDRAW_PROTOCOL_FEE:-1}"
+    fi
     start ops
     start push
     start gateway
