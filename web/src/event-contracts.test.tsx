@@ -37,6 +37,9 @@ it('loads historical oracle candles at the replay cutoff without subscribing to 
   const resolution = '15' as ResolutionString;
   try {
     const info = await new Promise<LibrarySymbolInfo>((resolve, reject) => datafeed.resolveSymbol(eventTicker('ETH'), resolve, reject));
+    expect(info.ticker).toBe('ETH/USDT');
+    const legacy = await new Promise<LibrarySymbolInfo>((resolve, reject) => datafeed.resolveSymbol('ETH/USD', resolve, reject));
+    expect(legacy.ticker).toBe(info.ticker);
     const from = cutoff / 1000 - 900;
     const to = cutoff / 1000 + 900;
     const bars = await new Promise<Bar[]>((resolve, reject) =>
@@ -110,6 +113,8 @@ it.each([['mainnet', false], ['testnet', false], ['mainnet', true]] as const)(
   await act(async () => root.render(<EventContracts mobile={mobile} mode={mode} owner={owner} getProvider={() => undefined} onConnect={() => {}} />));
   const field = host.querySelector<HTMLInputElement>('section[aria-label="事件合约下单"] input[placeholder="输入金额"]');
   expect(field).toBeTruthy();
+  expect(host.querySelector('[aria-label="切换事件合约，当前 BTC/USDT"]')).toBeTruthy();
+  expect(host.textContent).not.toContain('系统接单后至少等待');
   const chart = host.querySelector('[aria-label="BTC 事件行情"]');
   expect(chart?.classList.contains('chart-panel')).toBe(true);
   expect(chart?.querySelector('.chart-host')).toBeTruthy();
@@ -161,7 +166,7 @@ it.each([['mainnet', false], ['testnet', false], ['mainnet', true]] as const)(
   expect(document.body.querySelector('.event-toast')?.textContent).toContain('订单 #17 已成交');
   expect(host.querySelector('.events-shell > .ant-alert')).toBeNull();
   if (mobile) await act(async () => mobileTab('history').click());
-  const position = historySection()?.querySelector('[aria-label="BTC/USD 持仓 #17"]');
+  const position = historySection()?.querySelector('[aria-label="BTC/USDT 持仓 #17"]');
   expect(position?.textContent).toContain('85.00 USDC');
   expect(position?.textContent).toContain('60,000.00');
   expect(position?.textContent).toContain('行情延迟');

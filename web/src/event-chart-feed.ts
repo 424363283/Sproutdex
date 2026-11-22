@@ -1,11 +1,11 @@
 import type { Bar, IExternalDatafeed, IDatafeedChartApi, LibrarySymbolInfo, ResolutionString, SubscribeBarsCallback } from '../public/charting_library/charting_library';
 import { barsForPeriod, chartResolutions } from './chart-feed';
 import type { ChartFeedFactory } from './chart';
-import { eventRequest, type EventBar, type EventNamespace, type EventSymbol } from './event-contracts-api';
+import { eventPairSuffix, eventRequest, type EventBar, type EventNamespace, type EventSymbol } from './event-contracts-api';
 import { pollWhenVisible } from './market';
 
-export const eventTicker = (symbol: EventSymbol) => symbol + '/USD';
-const findSymbol = (ticker: string) => /^([A-Z][A-Z0-9]*)\/USD$/.exec(ticker)?.[1];
+export const eventTicker = (symbol: EventSymbol) => symbol + eventPairSuffix;
+const findSymbol = (ticker: string) => /^([A-Z][A-Z0-9]*)\/USDT?$/.exec(ticker)?.[1];
 const intervalSeconds = (resolution: ResolutionString) => chartResolutions.includes(resolution)
   ? resolution === '1D' ? 86400 : 60 * Number(resolution) : undefined;
 const maxBars = 1000;
@@ -13,7 +13,7 @@ const barLimit = (count: number) => Math.max(1, Math.min(maxBars, Math.ceil(coun
 
 function symbolInfo(symbol: EventSymbol): LibrarySymbolInfo {
   return {
-    ticker: eventTicker(symbol), name: eventTicker(symbol), description: symbol + ' / USD 预言机',
+    ticker: eventTicker(symbol), name: eventTicker(symbol), description: eventTicker(symbol) + ' 预言机',
     type: symbol === 'BTC' || symbol === 'ETH' ? 'crypto' : 'commodity', session: '24x7', timezone: 'Etc/UTC',
     exchange: 'Sprout 事件合约', listed_exchange: 'Sprout 事件合约',
     format: 'price', minmov: 1, pricescale: symbol === 'BTC' || symbol === 'ETH' ? 100 : 10000, has_intraday: true, has_daily: true,

@@ -16,6 +16,8 @@ import {
 } from './prediction-market';
 import { preparePredictionOrder } from './prediction-trading';
 import { PredictionActivity, PredictionConversions } from './prediction-activity';
+import { ServiceFeeDialog } from './service-fee-dialog';
+import { serviceFeeAmount, serviceFeePercent } from './service-fee';
 import type { Book } from './types';
 import './predictions.css';
 
@@ -308,6 +310,7 @@ function PredictionTicket({ market, side, draft, setDraft, top, desk, onConnect,
   market: PredictionMarket; side: OutcomeSide; draft: PredictionDraft; setDraft: (draft: PredictionDraft) => void;
   top?: string; desk: TradeDesk; onConnect: () => void; onDeposit: () => void; onTransfer: () => void;
 }) {
+  const [feeDialog, setFeeDialog] = useState<string>();
   const owner = desk.address;
   const coin = draft.direction === 'buy' ? market.quote : predictionAsset(market.id, side).token;
   const available = desk.spot.failed ? undefined : predictionAvailable(desk.spot.data, coin, desk.accountMode);
@@ -315,14 +318,19 @@ function PredictionTicket({ market, side, draft, setDraft, top, desk, onConnect,
   const overLimit = available !== undefined && amount && (draft.direction === 'buy' ? amount.notional : amount.size).gt(available);
   const pending = desk.pending.find(item => item.type === 'order');
   const limit = draft.tif === 'Gtc' ? '限价' : draft.direction === 'buy' ? '最高买价' : '最低卖价';
+  const orderFee = desk.predictionOrderServiceFee(draft.direction);
+  const fee = draft.direction === 'sell' ? desk.serviceFee : null;
+  const estimatedFee = fee && amount ? serviceFeeAmount(amount.notional, fee) : undefined;
+  const needsFeeConsent = orderFee === undefined && fee && desk.feeScope;
+  const orderReady = Boolean(amount && available !== undefined && !overLimit && !pending && (draft.tif === 'Gtc' || top));
   async function submit() {
-    if (!owner || !amount || overLimit || (draft.tif === 'Ioc' && !top)) return;
-    if (await desk.placePrediction(owner, () => preparePredictionOrder(owner, market, side, draft))) desk.refreshWalletBalances();
+    if (!owner || !desk.authorized || desk.busy || orderFee === undefined || !orderReady) return;
+    if (await desk.placePrediction(owner, draft.direction, () => preparePredictionOrder(owner, market, side, draft))) desk.refreshWalletBalances();
   }
-  return <form className="prediction-panel prediction-ticket" data-direction={draft.direction} onSubmit={event => { event.preventDefault(); void submit(); }}>
+  return <><form className="prediction-panel prediction-ticket" data-direction={draft.direction} onSubmit={event => { event.preventDefault(); void submit(); }}>
     <header><h2 id="prediction-order-heading" tabIndex={-1}><Layers3 size={17} />预测下单</h2><span>{market.sides[side]} · {market.quote}</span></header>
     <Segmented<PredictionDraft['direction']> className="prediction-ticket-direction" block aria-label="交易方向" value={draft.direction} options={[{ value: 'buy', label: '买入' }, { value: 'sell', label: '卖出' }]}
-      onChange={direction => setDraft({ ...draft, direction })} />
+      onChange={direction => { setFeeDialog(undefined); setDraft({ ...draft, direction }); }} />
     <Segmented<PredictionDraft['tif']> className="prediction-ticket-types" block aria-label="委托类型" value={draft.tif} options={[{ value: 'Gtc', label: '限价单' }, { value: 'Ioc', label: '即时成交' }]}
       onChange={tif => setDraft({ ...draft, tif })} />
     <label>{limit}<Input aria-label={limit} inputMode="decimal" maxLength={18} suffix={market.quote} placeholder="0.00" value={draft.price}
@@ -335,6 +343,10 @@ function PredictionTicket({ market, side, draft, setDraft, top, desk, onConnect,
     <dl className="prediction-estimate">
       <div><dt>可用</dt><dd>{assetText(available)} {draft.direction === 'buy' ? market.quote : '份'}</dd></div>
       <div><dt>{draft.direction === 'buy' ? '最高成交金额' : '全部成交的最低金额'}</dt><dd>{assetText(amount?.notional.toFixed())} {market.quote}</dd></div>
+      <div><dt title="预计服务费按委托价格和份额估算，实际按卖出成交金额收取">Sprout 服务费</dt>
+        <dd>{fee ? serviceFeePercent(fee) : '0%'}
+          {estimatedFee && <> · 约 {estimatedFee.lt('0.000001') ? '< 0.000001' : assetText(estimatedFee.toFixed(6))} {market.quote}</>}
+          {fee === undefined && ' · 配置暂不可用'}</dd></div>
     </dl>
     {draft.tif === 'Ioc' && <p className="prediction-secondary">按保护价格尝试立即成交，剩余份额自动撤销。</p>}
     {overLimit && <Alert type="warning" title="可用余额不足" />}
@@ -343,14 +355,19 @@ function PredictionTicket({ market, side, draft, setDraft, top, desk, onConnect,
     {desk.notice && <Alert type={desk.notice.kind} title={desk.notice.text} />}
     {!owner ? <Button type="primary" icon={<Wallet size={15} />} disabled={desk.busy} onClick={onConnect}>连接钱包</Button>
       : !desk.authorized ? <Button type="primary" loading={desk.busy} onClick={desk.authorize}>授权主网交易</Button>
-      : <Button type="primary" htmlType="submit" loading={desk.busy} disabled={!amount || available === undefined || Boolean(overLimit || pending) ||
-        (draft.tif === 'Ioc' && !top)}>{draft.direction === 'buy' ? '买入' : '卖出'} · {market.sides[side]}</Button>}
+      : needsFeeConsent ? <Button type="primary" htmlType="button" loading={desk.busy} disabled={Boolean(pending)}
+        onClick={() => setFeeDialog(needsFeeConsent)}>确认服务费</Button>
+      : <Button type="primary" htmlType="submit" loading={desk.busy} disabled={!orderReady}>
+        {draft.direction === 'buy' ? '买入' : '卖出'} · {market.sides[side]}</Button>}
     {owner && <div className="prediction-funding">
       {market.quote === 'USDC' && <Button onClick={onDeposit}>充值 USDC</Button>}
       {market.quote === 'USDC' && desk.accountMode === 'disabled' && <Button onClick={onTransfer}>划入现货</Button>}
     </div>}
     <p className="prediction-secondary">成交和结算手续费以 Hyperliquid 记录为准。</p>
-  </form>;
+  </form>
+  {feeDialog && feeDialog === needsFeeConsent && fee && <ServiceFeeDialog fee={fee} prediction
+    onClose={() => setFeeDialog(undefined)} onConfirm={() => { setFeeDialog(undefined); desk.approveServiceFee(feeDialog); }} />}
+  </>;
 }
 
 function MarketDates({ info }: { info: MarketTitle }) {

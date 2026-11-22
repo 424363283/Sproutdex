@@ -77,10 +77,11 @@ export function PredictionActivity({ desk, markets, onConnect, followPageLink }:
     }
     if (tab === 'fills') {
       if (!fills.data) return <ActivityState loading={fills.loading} />;
-      return <ActivityTable headers={['市场', '方向', '成交价', '成交份额', '手续费', '时间']} limit={limit} onMore={() => setLimit(value => value + 15)}
+      return <ActivityTable headers={['市场', '方向', '成交价', '成交份额', '手续费', '其中服务费', '时间']} limit={limit} onMore={() => setLimit(value => value + 15)}
         rows={fills.data.map(fill => ({ key: fill.coin + '/' + fill.tid, cells: [
           positionLink(fill.coin), fill.side === 'B' ? '买入' : '卖出', assetText(fill.px), assetText(fill.sz),
-          assetText(fill.fee) + ' ' + fill.feeToken, predictionTime(fill.time),
+          assetText(fill.fee) + ' ' + fill.feeToken,
+          fill.builderFee === undefined ? '—' : assetText(fill.builderFee) + ' ' + fill.feeToken, predictionTime(fill.time),
         ] }))} />;
     }
     if (tab === 'history') {

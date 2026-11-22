@@ -4,7 +4,7 @@ import { ArrowDownRight, ArrowRight, ArrowUpRight, ChevronDown, FileClock, Layer
 import { EmptyState } from './empty-state';
 import { EventAssetIcon } from './event-asset-icon';
 import {
-  eventCountdown, eventOutcomes, type EventHistoryItems, type EventHistoryView, type EventLedger, type EventMarkets, type EventOrder, type EventQuote,
+  eventCountdown, eventOutcomes, eventPairSuffix, type EventHistoryItems, type EventHistoryView, type EventLedger, type EventMarkets, type EventOrder, type EventQuote,
 } from './event-contracts-api';
 import { priceText } from './market';
 
@@ -140,11 +140,11 @@ function PositionCard({ order, quote, now, selected, onLocate }: {
   const Direction = upside ? ArrowUpRight : ArrowDownRight;
 
   return <li className="event-position" data-side={order.direction} data-ahead={ahead} data-selected={selected || undefined}>
-    <article className="event-position-content" aria-label={order.symbol + '/USD 持仓 #' + order.id}>
+    <article className="event-position-content" aria-label={order.symbol + eventPairSuffix + ' 持仓 #' + order.id}>
       <header className="event-position-identity">
         <div className="event-position-market-heading">
           <EventAssetIcon symbol={order.symbol} />
-          <h3>{order.symbol}<span>/USD</span></h3>
+          <h3>{order.symbol}<span>{eventPairSuffix}</span></h3>
           <span className="event-position-side"><Direction size={13} aria-hidden />{upside ? '买涨' : '买跌'}</span>
         </div>
         <div className="event-position-meta">
@@ -193,7 +193,7 @@ function SettlementCard({ order, selected, onLocate }: {
         <span className="event-settlement-market">
           <EventAssetIcon symbol={order.symbol} />
           <span>
-            <strong>{order.symbol}/USD</strong>
+            <strong>{order.symbol}{eventPairSuffix}</strong>
             <span className="event-settlement-meta">
               <span className={order.direction === 'up' ? 'positive' : 'negative'}>{order.direction === 'up' ? '买涨' : '买跌'}</span>
               <time dateTime={settlementTime} title={eventRecordTime(settlementTime)}>{shortDates.format(new Date(settlementTime))}</time>

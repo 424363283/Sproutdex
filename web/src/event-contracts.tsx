@@ -16,7 +16,7 @@ import { EventStreakAnimation, EventStreakCount, useEventStreak } from './event-
 import { buyTheme, sellTheme } from './ticket-theme';
 import { useEventWalletSession, verifyEventWallet, walletNeedsVerification } from './event-wallet-session';
 import {
-  EventRequestError, eventAssetEnabled, eventAssetLabel, eventErrorText, eventProfitBps, eventRateRanges, eventRateText, eventRequest, fetchEventPositions,
+  EventRequestError, eventAssetEnabled, eventAssetLabel, eventErrorText, eventPairSuffix, eventProfitBps, eventRateRanges, eventRateText, eventRequest, fetchEventPositions,
   legacyEventAssets, readEventHistory, type EventOrderRequest, type EventAccount, type EventAction, type EventHistoryItems, type EventHistoryView,
   type EventMarket, type EventMarkets, type EventNamespace, type EventOrder, type EventSymbol,
 } from './event-contracts-api';
@@ -482,7 +482,7 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
     <div className={mobile ? 'phone-event-tools' : 'panel-head'}>
       {mobile ? <span>下单</span> : <div className="ticket-heading"><h2><Timer size={17} aria-hidden />下单</h2></div>}
       <div className="events-ticket-actions">
-        {!mobile && hasActiveSymbol && <span className="ticket-account-mode">{symbol}/USD</span>}
+        {!mobile && hasActiveSymbol && <span className="ticket-account-mode">{symbol}{eventPairSuffix}</span>}
         <Button type="text" size="small" icon={<Settings2 size={14} />} disabled={!markets || !parameterAsset}
           onClick={() => setParameterSymbol(symbol)}>交易参数</Button>
       </div>
@@ -543,7 +543,6 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
         </dl>
         {mobile && confirmOrder}
         {pendingTotal > 0 && <p className="events-ticket-note" role="status">已提交，{pendingTotal} 笔订单待成交</p>}
-        <p className="events-ticket-note">系统接单后至少等待 1 秒，再按有效预言机价成交。价格偏差上限 {(maxOrderDeviationBps / 100).toFixed(2)}%。到期后至少等 1 秒确认结算，同价退回本金。</p>
       </form>
     </ConfigProvider>
   </section>;

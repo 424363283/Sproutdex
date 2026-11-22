@@ -2,7 +2,7 @@ import { Button } from 'antd';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { EventAssetIcon } from './event-asset-icon';
-import { eventRateRangeText, type EventAsset, type EventRateRanges, type EventSymbol } from './event-contracts-api';
+import { eventPairSuffix, eventRateRangeText, type EventAsset, type EventRateRanges, type EventSymbol } from './event-contracts-api';
 
 type Props = {
   assets: EventAsset[];
@@ -59,7 +59,7 @@ export function EventMarketStrip({ assets, ranges, selected, onSelect }: Props) 
           aria-pressed={asset.symbol === selected} onClick={() => onSelect(asset.symbol)}>
           <EventAssetIcon symbol={asset.symbol} />
           <span className="event-market-card-detail">
-            <strong>{asset.symbol}<span>/USD</span></strong>
+            <strong>{asset.symbol}<span>{eventPairSuffix}</span></strong>
             <small><span className="sr-only">净赔付率 </span>{eventRateRangeText(ranges.get(asset.symbol))}</small>
           </span>
         </button>)}

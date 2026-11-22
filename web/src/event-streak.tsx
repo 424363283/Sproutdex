@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { CircleCheck, Sparkles, Trophy, Zap } from 'lucide-react';
-import { eventRequest, type EventNamespace, type EventSettlementProgress, type EventWinMilestone } from './event-contracts-api';
+import { eventPairSuffix, eventRequest, type EventNamespace, type EventSettlementProgress, type EventWinMilestone } from './event-contracts-api';
 import './event-streak.css';
 
 const levels = {
@@ -176,7 +176,7 @@ export function EventStreakAnimation({ milestone }: { milestone: EventWinMilesto
     <div className="event-streak-result">
       <span className="event-streak-crest"><Icon size={22} /></span>
       <div className="event-streak-score"><strong>{milestone.wins}</strong><span>连胜</span></div>
-      <span className="event-streak-label">{milestone.symbol}/USD · 结算获胜</span>
+      <span className="event-streak-label">{milestone.symbol}{eventPairSuffix} · 结算获胜</span>
     </div>
   </div>;
 }

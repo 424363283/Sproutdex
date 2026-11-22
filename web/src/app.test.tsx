@@ -2,8 +2,9 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { OutcomeMetaResponse, SpotClearinghouseStateResponse } from '@nktkas/hyperliquid/api/info';
 import { App } from './app';
-import type { Mode } from './types';
+import type { Mode, ServiceFee } from './types';
 
 vi.mock('./chart', () => ({
   PriceChart: () => <div>价格图表</div>,
@@ -15,6 +16,8 @@ vi.mock('./hyperliquid', async importOriginal => {
     ...live,
     signIn: vi.fn(async () => ({})),
     sendOrder: vi.fn(async () => { throw new TypeError('connection dropped'); }),
+    readServiceFeeApproval: vi.fn(async () => 0),
+    authorizeServiceFee: vi.fn(async () => {}),
     fetchOrderStatus: vi.fn(async () => ({ status: 'unknownOid' })),
     fetchLeverage: vi.fn(async () => ({ leverage: { type: 'cross', value: 5 }, availableToTrade: ['0', '0'] })),
     fetchFundingBalances: vi.fn(async () => ({ balances: [] })),
@@ -23,6 +26,22 @@ vi.mock('./hyperliquid', async importOriginal => {
     setLeverage: vi.fn(async () => {}),
   };
 });
+
+const predictionMeta: OutcomeMetaResponse = {
+  outcomes: [{ outcome: 95, name: 'Winning team?', description: '', quoteToken: 'USDC',
+    sideSpecs: [{ name: 'Yes' }, { name: 'No' }] }],
+  questions: [],
+};
+const predictionSpot: SpotClearinghouseStateResponse = { tokenToAvailableAfterMaintenance: [[0, '100']], balances: [
+  { coin: 'USDC', token: 0, total: '100', hold: '0', entryNtl: '0' },
+  { coin: '+950', total: '100', hold: '0', entryNtl: '0' },
+] };
+vi.mock('./prediction-feed', async importOriginal => ({
+  ...await importOriginal<typeof import('./prediction-feed')>(),
+  usePredictionFeed: () => ({ meta: predictionMeta, templates: [], mids: { '#950': '0.5' }, failed: false }),
+  usePredictionQuote: () => ({ book: null, trades: [], candles: [] }),
+  usePredictionSettlement: () => undefined,
+}));
 
 class FakeSocket {
   static OPEN = 1;
@@ -41,11 +60,19 @@ let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 const user = '0x1111111111111111111111111111111111111111';
 
-async function load(mode: Mode, withEvents = false) {
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => url === '/v1/markets'
-    ? Response.json({ mode, markets: [{ symbol: 'BTC', assetId: 3, szDecimals: 5, maxLeverage: 40 }] })
-    : url === '/v1/trading-config' ? Response.json({ mode, serviceFee: null })
-    : url === '/v1/events/markets' && withEvents ? Response.json({ markets: [] }) : Response.json([])));
+async function load(mode: Mode, withEvents = false, serviceFee: ServiceFee | null = null) {
+  vi.stubGlobal('fetch', vi.fn(async (url: string | URL, options?: RequestInit) => {
+    if (url === '/v1/markets') return Response.json({ mode, markets: [{ symbol: 'BTC', assetId: 3, szDecimals: 5, maxLeverage: 40 }] });
+    if (url === '/v1/trading-config') return Response.json({ mode, serviceFee });
+    if (url === '/v1/events/markets' && withEvents) return Response.json({ markets: [] });
+    if (serviceFee && String(url) === 'https://api.hyperliquid.xyz/info') {
+      const { type } = JSON.parse(String(options?.body ?? '{}'));
+      if (type === 'outcomeMeta') return Response.json(predictionMeta);
+      if (type === 'spotClearinghouseState') return Response.json(predictionSpot);
+      if (type === 'userAbstraction') return Response.json('unifiedAccount');
+    }
+    return Response.json([]);
+  }));
   await act(async () => { root.render(<App />); });
   const socket = FakeSocket.sockets.find(s => String(s.url).includes('/v1/ws'))!;
   await act(async () => {
@@ -95,6 +122,7 @@ beforeEach(() => {
   localStorage.removeItem('vector-perps.workspace.v5');
   localStorage.removeItem('vector-perps.workspace.v6');
   localStorage.removeItem('sprout.market-strip.v1');
+  localStorage.removeItem('sprout.perpetual-positions.view');
   localStorage.removeItem('sprout:wallet:mainnet');
   localStorage.removeItem('sprout:wallet:testnet');
   host = document.createElement('div');
@@ -121,6 +149,93 @@ describe('trading desk', () => {
     const eventLink = host.querySelector('a[aria-label="事件合约"]');
     expect(eventLink?.nextElementSibling?.getAttribute('href')).toBe('/predictions');
     expect(eventLink?.nextElementSibling?.getAttribute('aria-label')).toBe('预测市场');
+  });
+
+  it('reviews and sends Builder Fees for prediction sells, and sends buys without a Builder Fee', async () => {
+    const { authorizeServiceFee, fetchFundingBalances, readServiceFeeApproval, sendOrder, signIn } = await import('./hyperliquid');
+    const previousURL = location.pathname + location.search + location.hash;
+    const config: ServiceFee = { recipient: '0x2222222222222222222222222222222222222222', rateTenthsBps: 10 };
+    const provider = {
+      isMetaMask: true,
+      request: vi.fn(async ({ method }: { method: string }) => method === 'eth_chainId' ? '0xa4b1' : [user]),
+      on() {},
+      removeListener() {},
+    };
+    vi.stubGlobal('ethereum', provider);
+    vi.stubGlobal('scrollTo', vi.fn());
+    vi.mocked(fetchFundingBalances).mockResolvedValue(predictionSpot);
+    vi.mocked(readServiceFeeApproval).mockResolvedValue(10).mockResolvedValueOnce(0);
+    try {
+      await load('mainnet', false, config);
+      await act(async () => { host.querySelector<HTMLElement>('a[aria-label="预测市场"]')!.click(); });
+      await act(async () => { await vi.dynamicImportSettled(); });
+      await act(async () => { host.querySelector<HTMLElement>('.prediction-card-link')!.click(); });
+      const ticket = () => host.querySelector<HTMLElement>('.prediction-ticket')!;
+      await click('连接钱包', ticket());
+      await act(async () => { await vi.dynamicImportSettled(); });
+      await click('MetaMask', document.querySelector<HTMLElement>('[role=dialog]')!);
+      await click('授权主网交易', ticket());
+      await click('卖出', ticket());
+      await input('限价', '0.5');
+      await input('份额数量', '10');
+      expect(ticket().querySelector('.prediction-estimate')?.textContent).toContain('Sprout 服务费0.01% · 约 0.0005 USDC');
+      await act(async () => { ticket().dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+      expect(sendOrder).not.toHaveBeenCalled();
+      await click('确认服务费', ticket());
+      await act(async () => { await vi.dynamicImportSettled(); });
+      const dialog = document.querySelector<HTMLElement>('.prediction-service-fee-dialog')!;
+      expect(dialog.textContent).toContain('卖出预测份额时');
+      expect(dialog.textContent).toContain(config.recipient);
+      await click('确认并核验授权', dialog);
+      expect(authorizeServiceFee).toHaveBeenCalledWith('mainnet', provider, user, config);
+      expect(sendOrder).not.toHaveBeenCalled();
+
+      vi.mocked(sendOrder).mockResolvedValueOnce({ kind: 'resting', oid: 951 });
+      await click('卖出 · 是', ticket());
+      expect(sendOrder).toHaveBeenLastCalledWith({}, expect.objectContaining({ side: 'sell', symbol: '#950' }), expect.any(Number), config);
+
+      await click('买入', ticket());
+      await act(async () => { await vi.dynamicImportSettled(); });
+      const estimate = ticket().querySelector('.prediction-estimate')?.textContent;
+      expect(estimate).toContain('Sprout 服务费0%');
+      expect(estimate).toContain('可用100 USDC');
+      vi.mocked(sendOrder).mockResolvedValueOnce({ kind: 'resting', oid: 952 });
+      await click('买入 · 是', ticket());
+      expect(sendOrder).toHaveBeenLastCalledWith({}, expect.objectContaining({ side: 'buy', symbol: '#950' }), expect.any(Number), undefined);
+
+      // A configuration refresh can finish while the order is checking market state.
+      const fetchFixture = globalThis.fetch;
+      let finishMarketCheck: (response: Response) => void;
+      const checkingMarket = new Promise<Response>(resolve => { finishMarketCheck = resolve; });
+      let pauseMarketCheck = true;
+      vi.stubGlobal('fetch', (url: string | URL, options?: RequestInit) => {
+        if (url === '/v1/trading-config') return Promise.resolve(Response.json({ mode: 'mainnet' }));
+        if (pauseMarketCheck && String(url) === 'https://api.hyperliquid.xyz/info' && JSON.parse(String(options?.body ?? '{}')).type === 'outcomeMeta') {
+          pauseMarketCheck = false;
+          return checkingMarket;
+        }
+        return fetchFixture(url, options);
+      });
+      await click('卖出', ticket());
+      await click('卖出 · 是', ticket());
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(Date.now() + 61_000);
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+      expect(ticket().querySelector('.prediction-estimate')?.textContent).toContain('Sprout 服务费0% · 配置暂不可用');
+      await act(async () => { finishMarketCheck!(Response.json(predictionMeta)); });
+      expect(ticket().textContent).toContain('服务费状态已更新');
+      expect(sendOrder).toHaveBeenCalledTimes(2);
+      vi.mocked(sendOrder).mockResolvedValueOnce({ kind: 'resting', oid: 953 });
+      await click('卖出 · 是', ticket());
+      expect(sendOrder).toHaveBeenLastCalledWith({}, expect.objectContaining({ side: 'sell', symbol: '#950' }), expect.any(Number), undefined);
+    } finally {
+      history.replaceState(null, '', previousURL);
+      vi.mocked(fetchFundingBalances).mockResolvedValue({ balances: [] });
+      vi.mocked(readServiceFeeApproval).mockResolvedValue(0);
+      vi.mocked(authorizeServiceFee).mockClear();
+      vi.mocked(signIn).mockClear();
+      vi.mocked(sendOrder).mockReset();
+    }
   });
 
   it('switches mobile holdings and orders inline and fills the ticket from the portfolio and book', async () => {
@@ -370,7 +485,7 @@ describe('trading desk', () => {
     await click('提交做多单');
     vi.useRealTimers();
     await act(async () => { await vi.dynamicImportSettled(); });
-    expect(host.querySelector('tbody')?.textContent).toContain('65,001.00');
+    expect(host.querySelector('#portfolio .position-details')?.textContent).toContain('65,001.00');
   });
 
   it('opens and closes a simulated position and places and cancels a resting limit order', async () => {
@@ -381,12 +496,16 @@ describe('trading desk', () => {
     await click('提交做多单');
     expect(host.textContent).toContain('模拟成交 · 0.001 BTC');
     await act(async () => { await import('./account-table'); });
-    expect(host.querySelector('tbody')?.textContent).toContain('0.001');
+    const portfolio = host.querySelector<HTMLElement>('#portfolio')!;
+    expect(portfolio.querySelector('.position-details')?.textContent).toContain('0.001');
+    await click('表格', portfolio);
+    expect(portfolio.querySelector('tbody')?.textContent).toContain('0.001');
+    expect(localStorage.getItem('sprout.perpetual-positions.view')).toBe('table');
     const position = host.querySelector('button[aria-label="调整保证金模式和杠杆"]');
     expect(position).toBeTruthy();
 
     await click('卖出 / 做空');
-    const reduce = host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    const reduce = host.querySelector<HTMLInputElement>('#order-form input[type="checkbox"]')!;
     await act(async () => { reduce.click(); });
     await click('提交只减仓单');
     expect(host.textContent).toContain('暂无持仓');

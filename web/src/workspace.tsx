@@ -18,7 +18,7 @@ const portfolioRows = 26;
 const rowHeight = (portfolioHeight + gap) / portfolioRows - gap;
 const dragConfig = {
   handle: '.workspace-drag-handle',
-  cancel: 'button:not(.workspace-grip), a, input, select, textarea, [role="tab"], .ant-tabs-tab',
+  cancel: 'button:not(.workspace-grip), a, input, select, textarea, [role="tab"], .ant-tabs-tab, .portfolio-controls',
   enableUserSelectHack: false,
 };
 const desktopResize = { handles: ['e', 's', 'se'] } as const;

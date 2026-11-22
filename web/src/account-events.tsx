@@ -6,7 +6,7 @@ import { assetText } from './account-center-data';
 import { EmptyState } from './empty-state';
 import { EventAssetIcon } from './event-asset-icon';
 import {
-  eventErrorText, eventOutcomes, eventRequest, readEventHistory, type EventAccount, type EventHistoryItems, type EventHistoryView,
+  eventErrorText, eventOutcomes, eventPairSuffix, eventRequest, readEventHistory, type EventAccount, type EventHistoryItems, type EventHistoryView,
   type EventLedger, type EventOrder, type EventOrderTotals,
 } from './event-contracts-api';
 import { EventLedgerList, eventLedgerColumns, eventRecordTime } from './event-history';
@@ -120,7 +120,7 @@ function NetAmount({ value }: { value: Decimal }) {
 const orderColumns: TableColumnsType<EventOrder> = [
   { title: '订单', dataIndex: 'id', render: (id: string) => <span className="trade-number">#{id}</span> },
   { title: '标的', dataIndex: 'symbol', render: (symbol: string) => <span className="account-event-symbol">
-    <EventAssetIcon symbol={symbol} />{symbol}/USD
+    <EventAssetIcon symbol={symbol} />{symbol}{eventPairSuffix}
   </span> },
   { title: '方向', dataIndex: 'direction', render: (direction: string) => direction === 'up' ? '买涨' : '买跌' },
   { title: '本金', dataIndex: 'stake', align: 'right', className: 'trade-number', render: assetText },
@@ -174,7 +174,7 @@ function EventRecords({ mobile, owner, revision, view, setVerified }: {
       {items?.data.items.length === 0 && empty}
       {items?.kind === 'ledger' && items.data.items.length > 0 && <EventLedgerList entries={items.data.items} />}
       {items?.kind === 'orders' && <div className="phone-records">{items.data.items.map(order =>
-        <MobileRecord key={order.id} title={order.symbol + '/USD'} status={<Tag color={order.outcome === 'win' ? 'success'
+        <MobileRecord key={order.id} title={order.symbol + eventPairSuffix} status={<Tag color={order.outcome === 'win' ? 'success'
           : order.outcome === 'loss' ? 'error' : undefined}>{eventOutcomes[order.outcome]}</Tag>}
           fields={[
             ['订单', '#' + order.id], ['方向', order.direction === 'up' ? '买涨' : '买跌'],

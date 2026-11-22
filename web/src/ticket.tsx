@@ -7,7 +7,8 @@ import { accountModeLabels } from './account-center-data';
 import { marketBase, marketQuote, numberText, priceText } from './market';
 import { useMarketSlice, type MarketFeed } from './market-feed';
 import { entryPrice, entrySize, estimateMarketExecution } from './order';
-import { serviceFeePercent } from './service-fee';
+import { ServiceFeeDialog } from './service-fee-dialog';
+import { serviceFeeAmount, serviceFeePercent } from './service-fee';
 import { BASE_TRADE_FEES, type Draft, type Market, type Mode, type QuantityUnit } from './types';
 import { WorkspaceGrip } from './workspace';
 import { buyTheme, sellTheme } from './ticket-theme';
@@ -26,7 +27,6 @@ const phoneSides: typeof orderSides = [{ value: 'buy', label: '买入' }, { valu
 const sizeMarks = { 0: '0%', 25: '25%', 50: '50%', 75: '75%', 100: '100%' };
 const clampPercent = (value: number) => Math.min(100, Math.max(0, Math.round(value)));
 const LeverageDialog = lazy(() => import('./leverage-dialog'));
-const ServiceFeeModal = lazy(() => import('antd/es/modal'));
 export function Ticket({ mobile, market, mode, desk, onConnect, feed, draft, setDraft }: Props) {
   const [settings, setSettings] = useState<'open' | 'closing'>();
   const [feeDialog, setFeeDialog] = useState<string>();
@@ -116,7 +116,7 @@ export function Ticket({ mobile, market, mode, desk, onConnect, feed, draft, set
   const percentText = (n?: number, digits = 2) => n === undefined || !Number.isFinite(n) ? 'N/A' : numberText(n, digits) + '%';
   const feeText = percentText(Number(fees.taker) * 100, 4) + ' / ' + percentText(Number(fees.maker) * 100, 4);
   const previewFee = orderFee === undefined ? desk.serviceFee : orderFee;
-  const estimatedFee = previewFee && value?.mul(previewFee.rateTenthsBps).div(100_000);
+  const estimatedFee = previewFee && value && serviceFeeAmount(value, previewFee);
   const serviceFeeText = previewFee ? serviceFeePercent(previewFee) : previewFee === null ? '0%' : '—';
 
   function submit() {
@@ -218,14 +218,10 @@ export function Ticket({ mobile, market, mode, desk, onConnect, feed, draft, set
       {mobile ? <details className="phone-order-preview"><summary>订单预览</summary>{preview}</details> : preview}
     </Form>
     </ConfigProvider>
-    {feeDialog && feeDialog === desk.feeScope && desk.serviceFee && <Suspense fallback={null}><ServiceFeeModal title="确认 Sprout 服务费" className="service-fee-dialog" open
-      okText="确认并核验授权" cancelText="取消" onCancel={() => setFeeDialog(undefined)}
-      onOk={() => { setFeeDialog(undefined); desk.approveServiceFee(feeDialog); }}>
-      <p>按实际成交金额收取 <strong>{serviceFeePercent(desk.serviceFee)}</strong>，基础交易费另计。未成交的部分免收 Sprout 服务费。</p>
-      <p>本次申请的费率上限为 <strong>{serviceFeePercent(desk.serviceFee)}</strong>。已有足够授权时可直接确认。</p>
-      <p>收款地址 <code className="service-fee-recipient">{desk.serviceFee.recipient}</code></p>
+    {feeDialog && feeDialog === desk.feeScope && desk.serviceFee && <ServiceFeeDialog fee={desk.serviceFee}
+      onClose={() => setFeeDialog(undefined)} onConfirm={() => { setFeeDialog(undefined); desk.approveServiceFee(feeDialog); }}>
       <p>未授权时，仍可撤单或提交免收 Sprout 服务费的只减仓单。</p>
-    </ServiceFeeModal></Suspense>}
+    </ServiceFeeDialog>}
     {settings && market && <Suspense fallback={null}>
       <LeverageDialog key={market.symbol} marketLabel={base + ' / ' + quote} onlyIsolated={market.onlyIsolated}
         open={settings === 'open'} max={market.maxLeverage}

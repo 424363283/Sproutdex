@@ -89,13 +89,18 @@ describe('HIP-4 prediction markets', () => {
     }));
     const session = { transport, wallet: privateKeyToAccount(generatePrivateKey()) };
     const intent = makePredictionIntent(market, 1, buy, '30');
+    const sale = makePredictionIntent(market, 1, { ...buy, direction: 'sell', quantity: '2' }, '4');
+    const fee = { recipient: '0x1111111111111111111111111111111111111111', rateTenthsBps: 10 } as const;
     const expiry = Date.now() + 15000;
     await expect(sendOrder(session, intent, expiry)).resolves.toEqual({ kind: 'filled', oid: 21, size: '2' });
+    await expect(sendOrder(session, sale, expiry, fee)).resolves.toEqual({ kind: 'filled', oid: 21, size: '2' });
     await cancelOrder(session, intent.asset, { oid: 21 }, expiry);
     const conversion = predictionConversion('splitOutcome', market, '2', spot, 'unifiedAccount')!;
     await userOutcome(session, conversion.action, { expiresAfter: expiry });
     expect(requests.map(request => request.action)).toEqual([
       { type: 'order', orders: [{ a: 100000951, b: true, p: '0.51666', s: '22.125', r: false, t: { limit: { tif: 'Gtc' } }, c: intent.cloid }], grouping: 'na' },
+      { type: 'order', orders: [{ a: 100000951, b: false, p: '0.51666', s: '2', r: false, t: { limit: { tif: 'Gtc' } }, c: sale.cloid }],
+        grouping: 'na', builder: { b: fee.recipient, f: fee.rateTenthsBps } },
       { type: 'cancel', cancels: [{ a: 100000951, o: 21 }] },
       { type: 'userOutcome', splitOutcome: { outcome: 95, amount: '2' } },
     ]);

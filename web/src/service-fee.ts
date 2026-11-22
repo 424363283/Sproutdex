@@ -5,6 +5,7 @@ import { pollWhenVisible } from './market';
 import type { Mode, ServiceFee } from './types';
 
 export const serviceFeePercent = (fee: ServiceFee) => new Decimal(fee.rateTenthsBps).div(1000).toFixed() + '%';
+export const serviceFeeAmount = (notional: Decimal, fee: ServiceFee) => notional.mul(fee.rateTenthsBps).div(100_000);
 
 type TradingConfig = { mode: Mode; fee: ServiceFee | null | undefined; funding?: FundingAvailability; announcement?: string };
 

@@ -225,7 +225,7 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
   const ticket = <Ticket key={'ticket-' + current} mobile={mobile} market={market} mode={mode} desk={desk} onConnect={openWallet}
     draft={draft} setDraft={setDraft} feed={feed} />;
   const portfolio = <Portfolio desk={desk} mode={mode} markets={markets} onClose={prepareClose} onConnect={openWallet}
-    canConnect={canConnect} mobile={mobile} />;
+    canConnect={canConnect} mobile={mobile} currentSymbol={current} />;
 
   return <Layout className={'terminal-layout' + (accountPage ? ' account-layout' : '') + (predictionPage ? ' prediction-layout' : '')}
     data-keyboard-open={keyboardOpen || undefined}>

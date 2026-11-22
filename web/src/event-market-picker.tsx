@@ -3,7 +3,7 @@ import { ArrowDown, ArrowDownUp, ChevronDown, Search, SearchX, Star } from 'luci
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { EmptyState } from './empty-state';
 import { EventAssetIcon } from './event-asset-icon';
-import { eventRateRangeText, type EventAsset, type EventRateRanges, type EventMarkets, type EventSymbol } from './event-contracts-api';
+import { eventPairSuffix, eventRateRangeText, type EventAsset, type EventRateRanges, type EventMarkets, type EventSymbol } from './event-contracts-api';
 import { priceText } from './market';
 
 const favoritesKey = 'sprout.event-markets.favorites.v1';
@@ -26,7 +26,7 @@ function FavoriteButton({ asset, active, onToggle }: {
   asset: EventAsset; active: boolean; onToggle: () => void;
 }) {
   return <Button type="text" className="event-favorite" icon={<Star size={17} fill={active ? 'currentColor' : 'none'} />}
-    aria-label={asset.symbol + '/USD 自选'} aria-pressed={active} title={active ? '取消自选' : '加入自选'}
+    aria-label={asset.symbol + eventPairSuffix + ' 自选'} aria-pressed={active} title={active ? '取消自选' : '加入自选'}
     onClick={event => { event.stopPropagation(); onToggle(); }} />;
 }
 
@@ -71,7 +71,7 @@ export function EventMarketPicker({ selected, assets, ranges, quotes, onSelect }
   const term = cleanSearch(query);
   const rows = open ? assets.flatMap(asset => {
     if (favoritesOnly && !favorites.includes(asset.symbol)) return [];
-    if (term && ![asset.symbol, asset.symbol + '/USD', asset.name, asset.oracleSymbol]
+    if (term && ![asset.symbol, asset.symbol + eventPairSuffix, asset.name, asset.oracleSymbol]
       .some(value => cleanSearch(value).includes(term))) return [];
     return [{ asset, price: quotes?.[asset.symbol]?.price, range: ranges.get(asset.symbol) }];
   }) : [];
@@ -118,9 +118,9 @@ export function EventMarketPicker({ selected, assets, ranges, quotes, onSelect }
           <td><FavoriteButton asset={asset} active={favorites.includes(asset.symbol)} onToggle={() => toggleFavorite(asset.symbol)} /></td>
           <th scope="row">
             <button type="button" className="event-picker-select" aria-current={asset.symbol === selected.symbol || undefined}
-              aria-label={'选择 ' + asset.symbol + '/USD'}>
+              aria-label={'选择 ' + asset.symbol + eventPairSuffix}>
               <EventAssetIcon symbol={asset.symbol} />
-              <span><strong>{asset.symbol}/USD</strong><small>{asset.name}</small></span>
+              <span><strong>{asset.symbol}{eventPairSuffix}</strong><small>{asset.name}</small></span>
             </button>
           </th>
           <td className="event-picker-price">{priceText(price)}</td>
@@ -149,10 +149,10 @@ export function EventMarketPicker({ selected, assets, ranges, quotes, onSelect }
         if (shown && !matchMedia('(pointer: coarse)').matches) search.current?.focus({ preventScroll: true });
       }}>
       <Button ref={trigger} type="text" className="market-trigger" disabled={!assets.length}
-        aria-label={'切换事件合约，当前 ' + selected.symbol + '/USD'} aria-haspopup="dialog" aria-expanded={open}
+        aria-label={'切换事件合约，当前 ' + selected.symbol + eventPairSuffix} aria-haspopup="dialog" aria-expanded={open}
         aria-controls={open ? dialogId : undefined} onKeyDown={onEscape}>
         <EventAssetIcon symbol={selected.symbol} />
-        <span className="market-name"><strong>{selected.symbol}<span>/USD</span></strong><small>{selected.name}</small></span>
+        <span className="market-name"><strong>{selected.symbol}<span>{eventPairSuffix}</span></strong><small>{selected.name}</small></span>
         <ChevronDown size={15} />
       </Button>
     </Popover>

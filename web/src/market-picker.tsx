@@ -9,32 +9,7 @@ import { compactText, marketBase, marketName, marketQuote, numberText, pollWhenV
 import { EmptyState } from './empty-state';
 import { marketSection, usEquityName, type MarketSection } from './market-sections';
 import type { Market, MarketContext, MarketSummary, Mode, SymbolName } from './types';
-import aaveIcon from './coin-icons/aave.png?no-inline';
-import adaIcon from './coin-icons/ada.png?no-inline';
-import avaxIcon from './coin-icons/avax.png?no-inline';
-import bnbIcon from './coin-icons/bnb.png?no-inline';
-import btcIcon from './coin-icons/btc.png?no-inline';
-import dogeIcon from './coin-icons/doge.png?no-inline';
-import ethIcon from './coin-icons/eth.png?no-inline';
-import nearIcon from './coin-icons/near.png?no-inline';
-import pumpIcon from './coin-icons/pump.png?no-inline';
-import solIcon from './coin-icons/sol.png?no-inline';
-import suiIcon from './coin-icons/sui.png?no-inline';
-
-const coinIcons: Partial<Record<SymbolName, string>> = {
-  AAVE: aaveIcon, ADA: adaIcon, AVAX: avaxIcon, BNB: bnbIcon, BTC: btcIcon, DOGE: dogeIcon,
-  ETH: ethIcon, NEAR: nearIcon, PUMP: pumpIcon, SOL: solIcon, SUI: suiIcon,
-};
-
-function Token({ market }: { market: Market }) {
-  const base = marketBase(market);
-  const icon = coinIcons[base];
-  return <span className="token" data-coin={base.toLowerCase()} aria-hidden>
-    {icon
-      ? <img src={icon} alt="" loading="lazy" />
-      : <Coins size={14} />}
-  </span>;
-}
+import { MarketToken } from './market-token';
 
 function percentage(value: number, digits = 2, sign = false) {
   return Number.isFinite(value) ? (sign && value > 0 ? '+' : '') + numberText(value, digits) + '%' : '—';
@@ -131,7 +106,7 @@ const MarketRow = memo(function MarketRow({ item, quote, selected, index, onSele
     <th scope="row">
       <button className="market-row-button" data-market-index={index} aria-current={selected ? 'true' : undefined}
         onFocus={() => onFocus(item.symbol)} onClick={event => { event.stopPropagation(); onSelect(item.symbol); }}>
-        <Token market={item}/>
+        <MarketToken symbol={base} />
         <span className="market-row-label" title={item.symbol + ' / ' + currency}>
           <strong>{base}<span> / {currency}</span></strong><small>{subtitle}</small>
         </span>
@@ -359,7 +334,7 @@ export const MarketPicker = memo(function MarketPicker({ mode, market, markets, 
       <Button ref={trigger} type="text" className="market-trigger" aria-label="切换永续合约"
         aria-haspopup="dialog" aria-expanded={open} disabled={!hasMarkets}
         title={market && market.symbol + ' / ' + marketQuote(market)}>
-        {market && <Token market={market} />}
+        {market && <MarketToken symbol={marketBase(market)} />}
         <span className="market-name">
           <strong>{market ? <>{marketBase(market)}<span> / {marketQuote(market)}</span></> : '永续合约'}</strong>
           <small>{market ? equityName ? equityName + ' · 美股永续' : (market.dex ?? marketName(market.symbol)) + ' · 永续'

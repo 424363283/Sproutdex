@@ -61,7 +61,7 @@ export function createEventPositionLines(chart: IChartWidgetApi, symbol: EventSy
         next.line = line;
         line.setPrice(Number(order.entryPrice))
           .setText(direction).setQuantity(next.countdown)
-          .setTooltip(direction + ' · 订单 #' + order.id + ' · 开仓价 ' + order.entryPrice + ' USD')
+          .setTooltip(direction + ' · 订单 #' + order.id + ' · 开仓价 ' + order.entryPrice)
           .setLineColor(color).setBodyBorderColor(color).setBodyBackgroundColor(background).setBodyTextColor(color)
           .setQuantityBorderColor(color).setQuantityBackgroundColor(color).setQuantityTextColor('#0b1016')
           .setLineWidth(1).setLineStyle(0).setExtendLeft(false).setLineLength(76);

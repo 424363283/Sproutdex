@@ -1,12 +1,13 @@
 export const eventDurations = [60, 180, 300, 600, 900, 1800, 3600] as const;
 export type EventSymbol = string;
+export const eventPairSuffix = '/USDT';
 export type EventAsset = { symbol: EventSymbol; name: string; oracleSymbol: string };
 export const legacyEventAssets: EventAsset[] = [
   { symbol: 'BTC', name: '比特币', oracleSymbol: 'BTC' },
   { symbol: 'ETH', name: '以太坊', oracleSymbol: 'ETH' },
 ];
 export function eventAssetLabel({ symbol, name }: EventAsset) {
-  return symbol === 'BTC' || symbol === 'ETH' ? symbol + '/USD' : name + ' · ' + symbol + '/USD';
+  return symbol === 'BTC' || symbol === 'ETH' ? symbol + eventPairSuffix : name + ' · ' + symbol + eventPairSuffix;
 }
 export type EventMarket = {
   symbol: EventSymbol;

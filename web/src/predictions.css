@@ -444,6 +444,7 @@
   color: white;
 }
 .prediction-ticket p.prediction-secondary { font-size: .75rem; }
+.prediction-service-fee-dialog { --soft: #41594d; --accent-strong: #116541; --text: #1c3329; }
 .prediction-conversions summary { cursor: pointer; }
 .prediction-activity { margin-top: 20px; }
 .prediction-activity a { color: var(--prediction-mint); }

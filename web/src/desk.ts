@@ -6,12 +6,13 @@ import { useAccount } from './account';
 import { useAccountInfo } from './account-center-data';
 import { DEMO_ACCOUNT, simulateOrder } from './demo';
 import { pollWhenVisible } from './market';
-import { ACTION_WINDOW_MS, EMPTY_ACCOUNT, type Address, type Book, type Draft, type LiveMode, type Market, type Mode, type OpenOrder, type OrderIntent, type ServiceFee, type SymbolName, type TradeFees } from './types';
+import { ACTION_WINDOW_MS, EMPTY_ACCOUNT, type Address, type Book, type Draft, type LiveMode, type Market, type Mode, type OpenOrder, type OrderIntent, type ServiceFee, type Side, type SymbolName, type TradeFees } from './types';
 import { makeIntent } from './order';
 
 type Pending = { id: Address | number; symbol: SymbolName; type: 'order' | 'cancel'; until: number; missing?: boolean; protection?: boolean };
 type Notice = { kind: 'success' | 'error' | 'info'; text: string };
 type FeeApproval = { scope: string; validUntil: number };
+type FeeState = { serviceFee: ServiceFee | null | undefined; feeScope?: string; feeApproval?: FeeApproval };
 const feeCheckInterval = 45_000;
 const feeCheckValidity = 60_000;
 const storageKey = (mode: LiveMode, owner: Address) => 'vector:' + mode + ':pending:' + owner;
@@ -28,6 +29,17 @@ type Leverage = {
 function effectiveOrderFee(config: ServiceFee | null | undefined, scope: string | undefined, approval: FeeApproval | undefined, reduceOnly: boolean) {
   if (config && approval && approval.scope === scope && approval.validUntil > Date.now()) return config;
   return config === null || reduceOnly ? null : undefined;
+}
+
+function predictionFee({ serviceFee, feeScope, feeApproval }: FeeState, side: Side) {
+  // HIP-4 mainnet documents Builder Fees for sells. Preserve exits when the fee policy is unavailable.
+  return side === 'sell' && serviceFee ? effectiveOrderFee(serviceFee, feeScope, feeApproval, false) : null;
+}
+
+function reviewedOrderFee(fee: ServiceFee | null | undefined, reviewed: ServiceFee | null | undefined) {
+  if (fee === undefined) throw new Error('请先确认 Sprout 服务费。');
+  if (fee !== reviewed) throw new Error('服务费状态已更新，请核对费率后重新下单。');
+  return fee ?? undefined;
 }
 
 function readPending(mode: LiveMode, owner: Address): Pending[] {
@@ -95,11 +107,15 @@ export function useTradeDesk(mode: Mode, selected: Market | undefined, serviceFe
   const account = mode === 'demo' ? demo : address ? live.data : EMPTY_ACCOUNT;
   const feeScope = serviceFee && address ? [mode, address, serviceFee.recipient, serviceFee.rateTenthsBps].join('/') : undefined;
   const confirmed = feeScope !== undefined && feeApproval?.scope === feeScope;
-  const feeState = useRef({ serviceFee, feeScope, feeApproval });
+  const feeState = useRef<FeeState>({ serviceFee, feeScope, feeApproval });
   useLayoutEffect(() => { feeState.current = { serviceFee, feeScope, feeApproval }; }, [serviceFee, feeScope, feeApproval]);
 
   function orderServiceFee(reduceOnly: boolean): ServiceFee | null | undefined {
     return effectiveOrderFee(serviceFee, feeScope, feeApproval, reduceOnly);
+  }
+
+  function predictionOrderServiceFee(side: Side) {
+    return predictionFee({ serviceFee, feeScope, feeApproval }, side);
   }
 
   useEffect(() => {
@@ -451,9 +467,7 @@ export function useTradeDesk(mode: Mode, selected: Market | undefined, serviceFe
       await submitIntent(current, session, intent, market.symbol, () => {
         const latest = feeState.current;
         const fee = effectiveOrderFee(latest.serviceFee, latest.feeScope, latest.feeApproval, intent.reduceOnly);
-        if (fee === undefined) throw new Error('请先确认 Sprout 服务费。');
-        if (fee !== reviewedFee) throw new Error('服务费状态已更新，请核对费率后重新下单。');
-        return fee ?? undefined;
+        return reviewedOrderFee(fee, reviewedFee);
       });
     });
   }
@@ -509,13 +523,17 @@ export function useTradeDesk(mode: Mode, selected: Market | undefined, serviceFe
     });
   }
 
-  function placePrediction(owner: Address, prepare: () => Promise<OrderIntent>) {
+  function placePrediction(owner: Address, side: Side, prepare: () => Promise<OrderIntent>) {
     const current = epoch.current;
+    const reviewedFee = predictionOrderServiceFee(side);
+    const readFee = () => reviewedOrderFee(predictionFee(feeState.current, side), reviewedFee);
     return runPrediction(owner, async (session, assertCurrent) => {
       if (pendingRef.current.some(p => p.type === 'order')) throw new Error('先确认上一笔订单的状态。');
+      readFee();
       const intent = await prepare();
       assertCurrent();
-      await submitIntent(current, session, intent, '份');
+      if (intent.side !== side) throw new Error('委托方向已更新，请重新核对。');
+      await submitIntent(current, session, intent, '份', readFee);
     });
   }
 
@@ -575,7 +593,7 @@ export function useTradeDesk(mode: Mode, selected: Market | undefined, serviceFe
   const latency = { samples: sorted.length, p50: sorted[Math.ceil(sorted.length * 0.50) - 1], p95: sorted[Math.ceil(sorted.length * 0.95) - 1] };
 
   return {
-    account, latency, fees, serviceFee, feeScope, orderServiceFee, approveServiceFee,
+    account, latency, fees, serviceFee, feeScope, orderServiceFee, predictionOrderServiceFee, approveServiceFee,
     accountFresh: mode === 'demo' || live.fresh, address, demoActive, authorized: authorized && authorizedNetwork.current === mode,
     busy: busy || restoringWallet, restoringWallet, pending, notice,
     perpetualBalances: live.balances,
