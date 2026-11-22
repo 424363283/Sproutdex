@@ -147,8 +147,10 @@ export function AccountEquity({ desk, mode, quote, dex = '', markets, onConnect,
   </section>;
 }
 
-function AccountTransfer({ desk, mode, owner, onClose }: { desk: TradeDesk; mode: LiveMode; owner: Address; onClose: () => void }) {
-  const [toPerp, setToPerp] = useState(true);
+export function AccountTransfer({ desk, mode, owner, onClose, initialToPerp = true }: {
+  desk: TradeDesk; mode: LiveMode; owner: Address; onClose: () => void; initialToPerp?: boolean;
+}) {
+  const [toPerp, setToPerp] = useState(initialToPerp);
   const [amount, setAmount] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();

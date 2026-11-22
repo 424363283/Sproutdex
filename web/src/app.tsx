@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Button, ConfigProvider, Dropdown, Layout, theme, type ThemeConfig } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
-import { CandlestickChart, ChevronDown, CircleUserRound, Timer, Wallet } from 'lucide-react';
+import { CandlestickChart, ChartNoAxesCombined, ChevronDown, CircleUserRound, Timer, Wallet } from 'lucide-react';
 import { PublicPushProvider } from './public-push';
 import { PriceChart } from './chart';
 import { createCandleStream } from './chart-feed';
@@ -35,6 +35,7 @@ const AccountCenter = lazy(() => import('./account-center'));
 const FundingDialog = lazy(() => import('./funding-dialog'));
 const NoticeCenter = lazy(() => import('./notice-center'));
 const EventContracts = lazy(() => import('./event-contracts'));
+const Predictions = lazy(() => import('./predictions'));
 
 const freshDraft: Draft = { side: 'buy', kind: 'market', price: '', size: '', slippage: DEFAULT_SLIPPAGE, reduceOnly: false };
 const dropdownCorners = { borderRadius: 8, borderRadiusSM: 8, borderRadiusLG: 8 };
@@ -107,12 +108,13 @@ export function App() {
 
 function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnType<typeof useMarkets> }) {
   const { markets, mode, loading } = catalog;
-  const { page, followPageLink } = useTerminalNavigation();
+  const { page, search, followPageLink } = useTerminalNavigation();
   const mobile = useMobileTerminal();
   const keyboardOpen = useMobileKeyboard(mobile);
   const [mobileView, setMobileView] = useState<MobileTradeView>('trade');
   const accountPage = page === 'account';
   const eventPage = page === 'events';
+  const predictionPage = page === 'predictions';
   const tradePage = page === 'trade';
   const [eventsAvailable, setEventsAvailable] = useState<boolean>();
   const [cashNetwork, setCashNetwork] = useState<LiveMode>();
@@ -239,6 +241,9 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
           {live && (eventsAvailable || cashAvailable || eventPage) && <a href="/events" onClick={followPageLink} aria-label="事件合约" aria-current={eventPage ? 'page' : undefined}>
             <Timer size={16} /><span>{mobile ? '事件' : '事件合约'}</span>
           </a>}
+          <a href="/predictions" onClick={followPageLink} aria-label="预测市场" aria-current={predictionPage ? 'page' : undefined}>
+            <ChartNoAxesCombined size={16} /><span>{mobile ? '预测' : '预测市场'}</span>
+          </a>
           <a href="/account" onClick={followPageLink} aria-label="个人中心" aria-current={accountPage ? 'page' : undefined}>
             <CircleUserRound size={16} /><span>{mobile ? '我的' : '个人中心'}</span>
           </a>
@@ -276,7 +281,13 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
         onRefreshAvailability={() => setFundingRefresh(value => value + 1)} onBalanceChange={desk.refreshWalletBalances} />
     </Suspense>}
 
-    {eventPage ? <Suspense fallback={<main className="sprout-page-loading" role="status">
+    {predictionPage ? <Suspense fallback={<main className="sprout-page-loading" role="status">
+      <SproutIndicator size={82} /><span>正在加载预测市场</span>
+    </main>}>
+      <Predictions key={mode + ':' + (desk.address ?? 'guest')} desk={desk} search={search} followPageLink={followPageLink} onConnect={openWallet}
+        tradingEnabled={mode === 'mainnet' && catalog.confirmed}
+        onDeposit={tradingConfig?.funding?.depositEnabled ? () => openFunding('deposit') : undefined} />
+    </Suspense> : eventPage ? <Suspense fallback={<main className="sprout-page-loading" role="status">
       <SproutIndicator size={82} /><span>正在加载事件合约</span>
     </main>}>
       {live && !loading

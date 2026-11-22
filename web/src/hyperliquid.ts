@@ -11,6 +11,7 @@ const transports: Record<LiveMode, HttpTransport> = {
   mainnet: new HttpTransport({ ...transportOptions, isTestnet: false }),
   testnet: new HttpTransport({ ...transportOptions, isTestnet: true }),
 };
+export const mainnetInfo = { transport: transports.mainnet };
 export type Provider = EIP1193Provider;
 export type AccountAbstraction = UserAbstractionResponse | 'dexAbstraction';
 
@@ -73,7 +74,7 @@ export async function sendOrder(session: ExchangeSingleWalletConfig, intent: Ord
   return { kind: 'pending' };
 }
 
-export async function cancelOrder(session: ExchangeSingleWalletConfig, asset: number, item: OpenOrder, expiresAfter: number) {
+export async function cancelOrder(session: ExchangeSingleWalletConfig, asset: number, item: Pick<OpenOrder, 'oid'>, expiresAfter: number) {
   await cancel(session, { cancels: [{ a: asset, o: item.oid }] }, { expiresAfter });
 }
 
@@ -146,6 +147,8 @@ export function tradeError(err: unknown, mode: Mode): string {
     : '交易账户可能尚未入金，或授权已失效。请核对主网账户余额并重新授权。';
   if (serviceFeeRejected(err)) return '服务费授权未通过，或收款账户暂不可用。请检查授权后重试。';
   if (/insufficient.*margin/i.test(message)) return '可用保证金不足，请调整委托数量。';
+  if (/minimum.*(?:notional|value)|minTradeNtl|(?:order|trade).*at least.*\$/i.test(message)) return '低于 Hyperliquid 最低委托金额，请提高份额。';
+  if (/invalid tick|divisible by tick|tickRejected/i.test(message)) return '价格精度未通过交易所校验，请调整报价。';
   if (/reduce only|reduce-only/i.test(message)) return '此委托无法减少当前仓位。';
   if (/liquidity|could not.*match/i.test(message)) return '滑点范围内没有足够的可成交数量。';
   if (err instanceof Error && err.constructor === Error && /[\p{Script=Han}]/u.test(message) &&

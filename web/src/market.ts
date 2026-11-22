@@ -82,7 +82,8 @@ export function pollWhenVisible(task: (signal: AbortSignal) => Promise<number>) 
 }
 
 export function useMarkets() {
-  const [state, setState] = useState<{ mode: Mode; markets: Market[]; loading: boolean }>({ mode: 'mainnet', markets: [], loading: true });
+  const [state, setState] = useState<{ mode: Mode; markets: Market[]; loading: boolean; confirmed: boolean }>(
+    { mode: 'mainnet', markets: [], loading: true, confirmed: false });
   useEffect(() => {
     let lastCatalog: string | undefined;
     return pollWhenVisible(async signal => {
@@ -93,13 +94,13 @@ export function useMarkets() {
         if (signal.aborted) return 3000;
         if (payload === lastCatalog) return 60_000;
         const body = JSON.parse(payload) as { mode: Mode; markets: Market[] };
-        if (body.mode !== 'mainnet' && body.mode !== 'testnet' && body.mode !== 'demo') throw new Error('Invalid mode');
+        if ((body.mode !== 'mainnet' && body.mode !== 'testnet' && body.mode !== 'demo') || !Array.isArray(body.markets)) throw new Error('Invalid catalog');
         if (body.markets.length) {
           lastCatalog = payload;
-          setState({ ...body, loading: false });
+          setState({ ...body, loading: false, confirmed: true });
           return 60_000;
         }
-        if (lastCatalog === undefined) setState(old => old.loading || old.mode !== body.mode ? { ...body, loading: false } : old);
+        if (lastCatalog === undefined) setState(old => !old.confirmed || old.mode !== body.mode ? { ...body, loading: false, confirmed: true } : old);
       } catch {
         if (!signal.aborted) setState(old => old.loading ? { ...old, loading: false } : old);
       }

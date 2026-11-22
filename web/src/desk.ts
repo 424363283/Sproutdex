@@ -6,7 +6,7 @@ import { useAccount } from './account';
 import { useAccountInfo } from './account-center-data';
 import { DEMO_ACCOUNT, simulateOrder } from './demo';
 import { pollWhenVisible } from './market';
-import { ACTION_WINDOW_MS, EMPTY_ACCOUNT, type Address, type Book, type Draft, type LiveMode, type Market, type Mode, type OpenOrder, type ServiceFee, type SymbolName, type TradeFees } from './types';
+import { ACTION_WINDOW_MS, EMPTY_ACCOUNT, type Address, type Book, type Draft, type LiveMode, type Market, type Mode, type OpenOrder, type OrderIntent, type ServiceFee, type SymbolName, type TradeFees } from './types';
 import { makeIntent } from './order';
 
 type Pending = { id: Address | number; symbol: SymbolName; type: 'order' | 'cancel'; until: number; missing?: boolean; protection?: boolean };
@@ -70,6 +70,7 @@ export function useTradeDesk(mode: Mode, selected: Market | undefined, serviceFe
   const disconnecting = useRef<Promise<void> | undefined>(undefined);
   const epoch = useRef(0);
   const key = useRef<ExchangeSingleWalletConfig | undefined>(undefined);
+  const authorizedNetwork = useRef<LiveMode | undefined>(undefined);
   const lock = useRef<symbol | undefined>(undefined);
   const pendingRef = useRef<Pending[]>([]);
   const [pending, setPending] = useState<Pending[]>([]);
@@ -395,6 +396,7 @@ export function useTradeDesk(mode: Mode, selected: Market | undefined, serviceFe
     const session = await signIn(network, provider, owner);
     if (current !== epoch.current) return undefined;
     key.current = session;
+    authorizedNetwork.current = network;
     setAuthorized(true);
     return session;
   }
@@ -446,47 +448,78 @@ export function useTradeDesk(mode: Mode, selected: Market | undefined, serviceFe
       if (!session) throw new Error('请先授权交易。');
       if (pendingRef.current.some(p => p.type === 'order')) throw new Error('先确认上一笔订单的状态。');
       const reviewedFee = orderServiceFee(intent.reduceOnly);
-      const { definiteFailure, sendOrder, serviceFeeRejected } = await import('./hyperliquid');
-      if (current !== epoch.current) return;
-      const latest = feeState.current;
-      const fee = effectiveOrderFee(latest.serviceFee, latest.feeScope, latest.feeApproval, intent.reduceOnly);
-      if (fee === undefined) throw new Error('请先确认 Sprout 服务费。');
-      if (fee !== reviewedFee) throw new Error('服务费状态已更新，请核对费率后重新下单。');
-      const item: Pending = { id: intent.cloid, symbol: intent.symbol, type: 'order', until: Date.now() + ACTION_WINDOW_MS, ...(intent.protection && { protection: true }) };
-      register([...pendingRef.current, item]);
-      try {
-        const submitted = performance.now();
-        const result = await sendOrder(session, intent, item.until, fee ?? undefined);
-        if (current !== epoch.current) return;
-        const latency = performance.now() - submitted;
-        setOrderTimes(old => [...old, latency].slice(-100));
-        if (!pendingRef.current.some(p => p.id === item.id)) return;
-        if (result.kind === 'pending') {
-          setNotice({ kind: 'info', text: '订单已提交，正在查询链上状态。' });
-          return;
-        }
-        register(pendingRef.current.filter(p => p.id !== item.id));
-        const message = result.kind === 'resting' ? '限价单已挂单。'
-          : new Decimal(result.size).lt(intent.size) ? '部分成交 · ' + result.size + ' ' + market.symbol
-            : '成交 · ' + result.size + ' ' + market.symbol;
-        const partial = result.kind === 'filled' && new Decimal(result.size).lt(intent.size);
-        const checkProtection = result.protectionIssue || (intent.protection && partial);
-        setNotice(checkProtection
-          ? { kind: 'info', text: message + ' 请核对附带止盈止损是否已挂出。' }
-          : { kind: 'success', text: message });
-      } catch (error) {
-        if (current !== epoch.current || !pendingRef.current.some(p => p.id === item.id)) return;
-        if (definiteFailure(error)) {
-          register(pendingRef.current.filter(p => p.id !== item.id));
-          if (fee && serviceFeeRejected(error)) setFeeApproval(previous => previous?.scope === feeScope ? undefined : previous);
-          throw error;
-        }
-        setNotice({ kind: 'info', text: '提交回执未到，正在按订单 ID 对账。' });
-      }
+      await submitIntent(current, session, intent, market.symbol, () => {
+        const latest = feeState.current;
+        const fee = effectiveOrderFee(latest.serviceFee, latest.feeScope, latest.feeApproval, intent.reduceOnly);
+        if (fee === undefined) throw new Error('请先确认 Sprout 服务费。');
+        if (fee !== reviewedFee) throw new Error('服务费状态已更新，请核对费率后重新下单。');
+        return fee ?? undefined;
+      });
     });
   }
 
-  function cancel(item: OpenOrder, market: Market) {
+  async function submitIntent(current: number, session: ExchangeSingleWalletConfig, intent: OrderIntent, label: string, readFee?: () => ServiceFee | undefined) {
+    const { definiteFailure, sendOrder, serviceFeeRejected } = await import('./hyperliquid');
+    if (current !== epoch.current || session !== key.current) return;
+    if (pendingRef.current.some(p => p.type === 'order')) throw new Error('先确认上一笔订单的状态。');
+    const fee = readFee?.();
+    const item: Pending = { id: intent.cloid, symbol: intent.symbol, type: 'order', until: Date.now() + ACTION_WINDOW_MS, ...(intent.protection && { protection: true }) };
+    register([...pendingRef.current, item]);
+    try {
+      const submitted = performance.now();
+      const result = await sendOrder(session, intent, item.until, fee);
+      if (current !== epoch.current) return;
+      const latency = performance.now() - submitted;
+      setOrderTimes(old => [...old, latency].slice(-100));
+      if (!pendingRef.current.some(p => p.id === item.id)) return;
+      if (result.kind === 'pending') {
+        setNotice({ kind: 'info', text: '订单已提交，正在查询链上状态。' });
+        return;
+      }
+      register(pendingRef.current.filter(p => p.id !== item.id));
+      const partial = result.kind === 'filled' && new Decimal(result.size).lt(intent.size);
+      const message = result.kind === 'resting' ? '限价单已挂单。'
+        : (partial ? '部分成交 · ' : '成交 · ') + result.size + ' ' + label;
+      const checkProtection = result.protectionIssue || (intent.protection && partial);
+      setNotice(checkProtection
+        ? { kind: 'info', text: message + ' 请核对附带止盈止损是否已挂出。' }
+        : { kind: 'success', text: message });
+    } catch (error) {
+      if (current !== epoch.current || !pendingRef.current.some(p => p.id === item.id)) return;
+      if (definiteFailure(error)) {
+        register(pendingRef.current.filter(p => p.id !== item.id));
+        if (fee && serviceFeeRejected(error)) setFeeApproval(previous => previous?.scope === feeScope ? undefined : previous);
+        throw error;
+      }
+      setNotice({ kind: 'info', text: '提交回执未到，正在按订单 ID 对账。' });
+    }
+  }
+
+  function runPrediction(owner: Address, task: (session: ExchangeSingleWalletConfig, assertCurrent: () => void) => Promise<void>) {
+    return run(async current => {
+      const session = key.current;
+      if (!session || authorizedNetwork.current !== 'mainnet') throw new Error('请先授权主网交易。');
+      function assertCurrent() {
+        if (mode !== 'mainnet' || activeAddress.current !== owner || current !== epoch.current || key.current !== session) {
+          throw new Error('钱包或网络已变更，请重新核对交易。');
+        }
+      }
+      assertCurrent();
+      await task(session, assertCurrent);
+    });
+  }
+
+  function placePrediction(owner: Address, prepare: () => Promise<OrderIntent>) {
+    const current = epoch.current;
+    return runPrediction(owner, async (session, assertCurrent) => {
+      if (pendingRef.current.some(p => p.type === 'order')) throw new Error('先确认上一笔订单的状态。');
+      const intent = await prepare();
+      assertCurrent();
+      await submitIntent(current, session, intent, '份');
+    });
+  }
+
+  function cancel(item: Pick<OpenOrder, 'oid'>, market: Pick<Market, 'assetId' | 'symbol'>, predictionOwner?: Address) {
     void run(async current => {
       if (mode === 'demo') {
         setDemo(old => ({ ...old, orders: old.orders.filter(order => order.oid !== item.oid) }));
@@ -495,6 +528,9 @@ export function useTradeDesk(mode: Mode, selected: Market | undefined, serviceFe
       }
       const session = key.current;
       if (!session) throw new Error('请先授权交易。');
+      if (predictionOwner && (mode !== 'mainnet' || authorizedNetwork.current !== 'mainnet' || activeAddress.current !== predictionOwner)) {
+        throw new Error('钱包或网络已变更，请重新核对交易。');
+      }
       if (pendingRef.current.some(p => p.id === item.oid)) throw new Error('正在确认这笔撤单。');
       const { definiteFailure, cancelOrder } = await import('./hyperliquid');
       if (current !== epoch.current) return;
@@ -533,18 +569,19 @@ export function useTradeDesk(mode: Mode, selected: Market | undefined, serviceFe
     });
   }
 
-  function refreshWalletBalances() { setBalanceRefresh(value => value + 1); }
+  const refreshWalletBalances = useCallback(() => setBalanceRefresh(value => value + 1), []);
 
   const sorted = orderTimes.slice().sort((a, b) => a - b);
   const latency = { samples: sorted.length, p50: sorted[Math.ceil(sorted.length * 0.50) - 1], p95: sorted[Math.ceil(sorted.length * 0.95) - 1] };
 
   return {
     account, latency, fees, serviceFee, feeScope, orderServiceFee, approveServiceFee,
-    accountFresh: mode === 'demo' || live.fresh, address, demoActive, authorized, busy: busy || restoringWallet, restoringWallet, pending, notice,
+    accountFresh: mode === 'demo' || live.fresh, address, demoActive, authorized: authorized && authorizedNetwork.current === mode,
+    busy: busy || restoringWallet, restoringWallet, pending, notice,
     perpetualBalances: live.balances,
     perpetualOverviews: live.overviews, spot, abstraction, accountMode, refreshWalletBalances,
     leverage: coin ? leverageByCoin[coin] : undefined,
-    connect, authorize, place, cancel, changeLeverage, getFundingProvider,
+    connect, authorize, place, cancel, changeLeverage, getFundingProvider, placePrediction, runPrediction,
     disconnect,
     clearMissing: (id: Pending['id']) => register(pendingRef.current.filter(p => p.id !== id || !p.missing)),
   };

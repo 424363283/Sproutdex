@@ -116,6 +116,13 @@ describe('trading desk', () => {
     expect(host.querySelector('a[aria-label="事件合约"]')?.getAttribute('href')).toBe('/events');
   });
 
+  it('keeps the prediction market entrance visible beside event contracts on testnet', async () => {
+    await load('testnet', true);
+    const eventLink = host.querySelector('a[aria-label="事件合约"]');
+    expect(eventLink?.nextElementSibling?.getAttribute('href')).toBe('/predictions');
+    expect(eventLink?.nextElementSibling?.getAttribute('aria-label')).toBe('预测市场');
+  });
+
   it('switches mobile holdings and orders inline and fills the ticket from the portfolio and book', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query.includes('(max-width: 767px)') || query === '(prefers-reduced-motion: reduce)',

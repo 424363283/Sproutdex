@@ -1,6 +1,6 @@
 import { useEffect, useState, type MouseEventHandler } from 'react';
 
-const pages = ['trade', 'events', 'account'] as const;
+const pages = ['trade', 'events', 'predictions', 'account'] as const;
 type Page = (typeof pages)[number];
 
 function pageName(value: string) {
@@ -17,11 +17,13 @@ function currentPage(): Page {
 
 export function useTerminalNavigation() {
   const [page, setPage] = useState(currentPage);
+  const [search, setSearch] = useState(() => location.search);
   useEffect(() => {
     function sync() {
       const legacy = legacyPage();
       if (legacy) history.replaceState(history.state, '', '/' + legacy + location.search);
       setPage(currentPage());
+      setSearch(location.search);
     }
     function onHistory() {
       sync();
@@ -39,13 +41,15 @@ export function useTerminalNavigation() {
   const followPageLink: MouseEventHandler<HTMLElement> = event => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const destination = event.currentTarget.getAttribute('href');
-    if (!destination) return;
-    const next = pageName(destination.slice(1));
-    if (!next || destination !== '/' + next) return;
+    if (!destination?.startsWith('/') || destination.startsWith('//')) return;
+    const url = new URL(destination, location.href);
+    const next = pageName(url.pathname.slice(1));
+    if (!next || url.origin !== location.origin || url.pathname !== '/' + next) return;
     event.preventDefault();
     if (location.pathname + location.search + location.hash !== destination) history.pushState(null, '', destination);
     setPage(next);
+    setSearch(url.search);
     window.scrollTo(0, 0);
   };
-  return { page, followPageLink };
+  return { page, search, followPageLink };
 }
