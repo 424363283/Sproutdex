@@ -227,7 +227,8 @@ function TradeTerminal({ motion, catalog }: { motion: boolean; catalog: ReturnTy
   const portfolio = <Portfolio desk={desk} mode={mode} markets={markets} onClose={prepareClose} onConnect={openWallet}
     canConnect={canConnect} mobile={mobile} />;
 
-  return <Layout className={'terminal-layout' + (accountPage ? ' account-layout' : '')} data-keyboard-open={keyboardOpen || undefined}>
+  return <Layout className={'terminal-layout' + (accountPage ? ' account-layout' : '') + (predictionPage ? ' prediction-layout' : '')}
+    data-keyboard-open={keyboardOpen || undefined}>
     <Layout.Header className="masthead">
       <div className="header-inner">
         <a className="brand" href="/trade" onClick={followPageLink} aria-label="Sprout Perps · 永续交易">

@@ -50,6 +50,29 @@ a { color: inherit; text-decoration: none; }
 .muted { color: var(--muted); }
 
 .terminal-layout { min-height: 100dvh; }
+.terminal-layout.prediction-layout.ant-layout {
+  --body: #f5f6f2;
+  --panel: #fff;
+  --field: #f5f8f4;
+  --line: #dce5dd;
+  --text: #1c3329;
+  --soft: #41594d;
+  --muted: #566c60;
+  --accent: #147c53;
+  --accent-hover: #126742;
+  --accent-strong: #116541;
+  --accent-surface: #edf7f0;
+  --accent-selected: #e2f2e8;
+  --accent-selected-hover: #d5ebdf;
+  --accent-border: #97bea9;
+  --accent-on: #fff;
+  --phone-surface: var(--panel);
+  background: var(--body);
+  color: var(--text);
+  color-scheme: light;
+}
+html:has(.prediction-layout) { background: #f5f6f2; scrollbar-color: #a3b7ac #f5f6f2; }
+.prediction-layout .sprout-page-loading { color: var(--muted); }
 .trade-announcement {
   padding: 7px var(--ui-padding); overflow-wrap: anywhere; text-align: center;
   color: var(--accent-strong); background: var(--accent-surface); font-size: var(--type-caption);
@@ -664,6 +687,17 @@ button.depth-row:focus-visible { outline-offset: -2px; }
   min-width: 32px;
   color: var(--muted);
   border-radius: var(--panel-radius);
+}
+.prediction-layout .notice-trigger.ant-btn {
+  background: var(--panel);
+  border-color: var(--line);
+  color: var(--muted);
+  box-shadow: none;
+}
+.prediction-layout .notice-trigger.ant-btn:not(:disabled):hover {
+  background: var(--accent-surface);
+  border-color: var(--accent-border);
+  color: var(--accent-strong);
 }
 .notice-drawer .ant-drawer-body { padding: var(--ui-padding); }
 .notice-drawer .ant-tabs-nav { margin-bottom: var(--ui-padding); }

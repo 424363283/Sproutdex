@@ -1,5 +1,6 @@
 import { useEffect, useState, type MouseEventHandler, type ReactNode } from 'react';
 import { Alert, Button, Input, Modal, Select, Tabs } from 'antd';
+import { Wallet } from 'lucide-react';
 import { userOutcome } from '@nktkas/hyperliquid/api/exchange';
 import type { SpotClearinghouseStateResponse } from '@nktkas/hyperliquid/api/info';
 import { assetText, useAccountInfo } from './account-center-data';
@@ -114,8 +115,10 @@ export function PredictionActivity({ desk, markets, onConnect, followPageLink }:
   }
 
   return <section className="prediction-panel prediction-activity">
-    <header><h2>我的预测</h2>{owner && <Button onClick={() => { setRevision(value => value + 1); desk.refreshWalletBalances(); }}>刷新</Button>}</header>
-    {!owner ? <div className="prediction-empty"><p>连接钱包后查看你的预测交易。</p><Button onClick={onConnect}>连接钱包</Button></div> :
+    <header><h2><Wallet size={17} />我的预测</h2>{owner && <Button onClick={() => { setRevision(value => value + 1); desk.refreshWalletBalances(); }}>刷新</Button>}</header>
+    {!owner ? <div className="prediction-empty prediction-activity-empty">
+      <Wallet size={24} aria-hidden="true" /><p>连接钱包后查看持仓、委托与结算。</p><Button onClick={onConnect}>连接钱包</Button>
+    </div> :
       <>
         <Tabs activeKey={tab} items={Object.entries(activityLabels).map(([key, label]) => ({ key, label }))}
           onChange={key => { setTab(key as ActivityTab); setLimit(key === 'settlements' ? 6 : 15); }} />
