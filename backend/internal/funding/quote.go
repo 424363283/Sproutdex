@@ -362,7 +362,7 @@ type withdrawalBalances struct{ perp, spot uint64 }
 func (s *QuoteService) withdrawalBalances(ctx context.Context, owner string, requested uint64) (withdrawalBalances, error) {
 	var balances withdrawalBalances
 	var abstraction string
-	if err := s.info(ctx, s.net, "userAbstraction", owner, &abstraction); err != nil {
+	if err := s.withdrawalInfo(ctx, s.net, "userAbstraction", owner, &abstraction); err != nil {
 		return balances, err
 	}
 	shared := abstraction == "unifiedAccount" || abstraction == "portfolioMargin"
@@ -371,7 +371,7 @@ func (s *QuoteService) withdrawalBalances(ctx context.Context, owner string, req
 			return balances, errors.New("unsupported trading account mode")
 		}
 		var perp struct{ Withdrawable string }
-		if err := s.info(ctx, s.net, "clearinghouseState", owner, &perp); err != nil {
+		if err := s.withdrawalInfo(ctx, s.net, "clearinghouseState", owner, &perp); err != nil {
 			return balances, err
 		}
 		amount, err := units(perp.Withdrawable, 8)
@@ -390,7 +390,7 @@ func (s *QuoteService) withdrawalBalances(ctx context.Context, owner string, req
 		}
 		TokenToAvailableAfterMaintenance [][]json.RawMessage
 	}
-	if err := s.info(ctx, s.net, "spotClearinghouseState", owner, &spot); err != nil {
+	if err := s.withdrawalInfo(ctx, s.net, "spotClearinghouseState", owner, &spot); err != nil {
 		return balances, err
 	}
 	for _, balance := range spot.Balances {
