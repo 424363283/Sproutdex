@@ -87,12 +87,13 @@ func audit(ctx context.Context, exec sqlExecutor, subject, action, resource, mod
 }
 
 type auditEvent struct {
-	ID        string    `json:"id"`
-	Subject   string    `json:"subject"`
-	Action    string    `json:"action"`
-	Resource  string    `json:"resource"`
-	Mode      string    `json:"mode,omitempty"`
-	CreatedAt time.Time `json:"createdAt"`
+	ID          string    `json:"id"`
+	Subject     string    `json:"subject"`
+	SubjectName string    `json:"subjectName,omitempty"`
+	Action      string    `json:"action"`
+	Resource    string    `json:"resource"`
+	Mode        string    `json:"mode,omitempty"`
+	CreatedAt   time.Time `json:"createdAt"`
 }
 
 func (s *Server) listAudit(w http.ResponseWriter, r *http.Request, _ Staff) {
@@ -106,10 +107,13 @@ func (s *Server) listAudit(w http.ResponseWriter, r *http.Request, _ Staff) {
 		fail(w, http.StatusBadRequest, "invalid_filter")
 		return
 	}
-	rows, err := s.db.QueryContext(r.Context(), `SELECT id::text,subject,action,resource,coalesce(mode,''),created_at
-		FROM audit_events WHERE id<$1 AND ($2='' OR mode=$2)
-		AND ($3='' OR strpos(subject,$3)>0 OR strpos(resource,$3)>0 OR strpos(action,$3)>0)
-		ORDER BY id DESC LIMIT $4`, cursor, mode, search, limit+1)
+	rows, err := s.db.QueryContext(r.Context(), `SELECT a.id::text,a.subject,coalesce(nullif(c.display_name,''),c.username,''),
+		a.action,a.resource,coalesce(a.mode,''),a.created_at
+		FROM audit_events a LEFT JOIN staff_credentials c ON c.subject=a.subject
+		WHERE a.id<$1 AND ($2='' OR a.mode=$2)
+		AND ($3='' OR strpos(a.subject,$3)>0 OR strpos(a.resource,$3)>0 OR strpos(a.action,$3)>0
+			OR strpos(lower(c.display_name),lower($3))>0 OR strpos(lower(c.username),lower($3))>0)
+		ORDER BY a.id DESC LIMIT $4`, cursor, mode, search, limit+1)
 	if err != nil {
 		s.serverError(w, "list audit logs", err)
 		return
@@ -118,7 +122,7 @@ func (s *Server) listAudit(w http.ResponseWriter, r *http.Request, _ Staff) {
 	items := make([]auditEvent, 0, limit)
 	for rows.Next() {
 		var item auditEvent
-		if err := rows.Scan(&item.ID, &item.Subject, &item.Action, &item.Resource, &item.Mode, &item.CreatedAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.Subject, &item.SubjectName, &item.Action, &item.Resource, &item.Mode, &item.CreatedAt); err != nil {
 			s.serverError(w, "read audit log", err)
 			return
 		}

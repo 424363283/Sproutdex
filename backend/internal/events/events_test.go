@@ -268,7 +268,7 @@ func TestEventOrderConcurrencyAndReplay(t *testing.T) {
 		t.Fatalf("accepted %d orders", accepted)
 	}
 	account, err := s.Account(ctx, 1)
-	if err != nil || !reflect.DeepEqual(account, Account{Funding: "9000", Event: "700", Frozen: "300", Open: 3, Credited: true}) {
+	if err != nil || !reflect.DeepEqual(account, Account{Funding: "9000", Event: "700", Frozen: "300", Open: 3, Credited: true, SettlementCursor: "0"}) {
 		t.Fatalf("account %+v, %v", account, err)
 	}
 	admin, err := s.Admin(ctx)

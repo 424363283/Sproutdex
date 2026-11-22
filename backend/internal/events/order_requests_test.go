@@ -122,6 +122,10 @@ func TestOrderWaitsForFreshEvidenceAndSettlementDelay(t *testing.T) {
 	if err := s.db.QueryRow("SELECT outcome FROM event_orders WHERE id=$1", filled.OrderID).Scan(&outcome); err != nil || outcome != "win" {
 		t.Fatalf("expected expiry price to win: %q, %v", outcome, err)
 	}
+	progress, err := s.WinStreaks(ctx, 1, 0)
+	if err != nil || progress.WinStreak != 1 || progress.Cursor == "0" || len(progress.Milestones) != 0 {
+		t.Fatalf("settled order did not advance win streak: %+v, %v", progress, err)
+	}
 	assertReconciled(t, s.db)
 }
 
@@ -274,6 +278,9 @@ func TestDelayedOrderRejectsPriceDeviationAndExpiredQuote(t *testing.T) {
 	}
 	eventExec(t, s.db, `UPDATE event_order_requests SET eligible_at=clock_timestamp()-interval '6 seconds',
 		deadline_at=clock_timestamp()-interval '1 second' WHERE id=$1`, request.RequestID)
+	if result := requestStatus(t, s, 1, request.RequestID); result.Status != "pending" || result.ErrorCode != "" {
+		t.Fatalf("request status should wait for the worker's decision: %+v", result)
+	}
 	if found, err := s.fillNextRequest(ctx); !found || err != nil {
 		t.Fatalf("timeout processing: %v, %v", found, err)
 	}

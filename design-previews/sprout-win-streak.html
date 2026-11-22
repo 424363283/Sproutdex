@@ -1,0 +1,336 @@
+<style>
+  #sprout-streak-preview {
+    color-scheme: dark;
+    font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: #e6edf4;
+    --surface: #111922;
+    --line: #263440;
+    --muted: #a2b2c1;
+    --mint: #77e9c5;
+    --tone: #77e9c5;
+    --glow: #37d4a2;
+    --digits: "Maple Mono", ui-monospace, Menlo, monospace;
+  }
+  #sprout-streak-preview *, #sprout-streak-preview *::before { box-sizing: border-box; }
+  #sprout-streak-preview[data-tier="five"] { --tone: #dfccff; --glow: #a98cff; }
+  #sprout-streak-preview[data-tier="ten"], #sprout-streak-preview[data-tier="ongoing"] {
+    --tone: #ffe2a2; --glow: #edb65b;
+  }
+  #sprout-streak-preview .preview-wrap { display: grid; gap: 12px; padding: 13px; }
+  #sprout-streak-preview .terminal-sample {
+    overflow: hidden; border: 1px solid var(--line); border-radius: 13px;
+    background: var(--surface); box-shadow: 0 12px 24px #07101824;
+  }
+  #sprout-streak-preview .terminal-head, #sprout-streak-preview .settlement {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 15px;
+  }
+  #sprout-streak-preview .terminal-head { border-bottom: 1px solid var(--line); }
+  #sprout-streak-preview .brand, #sprout-streak-preview .product, #sprout-streak-preview .market-name {
+    display: flex; align-items: center; gap: 8px; min-width: 0;
+  }
+  #sprout-streak-preview .brand {
+    padding-inline-end: 12px; border-inline-end: 1px solid var(--line); font-size: 15px; font-weight: 670;
+  }
+  #sprout-streak-preview .brand-mark {
+    display: grid; place-items: center; width: 27px; height: 27px; border: 1px solid #31584d;
+    border-radius: 7px; background: #19332d; color: var(--mint);
+  }
+  #sprout-streak-preview .product { gap: 12px; font-size: 13px; }
+  #sprout-streak-preview .mode {
+    flex: none; padding: 3px 6px; border: 1px solid #36594e; border-radius: 5px;
+    color: #c7e7d9; font: 11px var(--digits);
+  }
+  #sprout-streak-preview .market {
+    position: relative; isolation: isolate; min-width: 0;
+    height: 263px; height: clamp(220px, 44vw, 278px); overflow: hidden;
+    background: #10171f;
+  }
+  #sprout-streak-preview .market-head {
+    position: absolute; z-index: 1; inset: 12px 15px auto;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    color: var(--muted); font-size: 12px;
+  }
+  #sprout-streak-preview .market-name strong { color: #e6edf4; font-family: var(--digits); }
+  #sprout-streak-preview .asset {
+    display: grid; place-items: center; width: 23px; height: 23px; border-radius: 50%;
+    color: #1d1404; background: #f3ad4e; font-size: 16px; font-weight: 700;
+  }
+  #sprout-streak-preview .market canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #sprout-streak-preview .moment {
+    position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none;
+    background: radial-gradient(ellipse at 50% 49%, #101821ee 0, #101821d9 24%, #10182186 49%, #10182108 85%);
+  }
+  #sprout-streak-preview .moment[hidden] { display: none; }
+  #sprout-streak-preview .result {
+    position: relative; z-index: 1; display: grid; justify-items: center; gap: 6px;
+    padding-top: 6px; text-align: center;
+  }
+  #sprout-streak-preview .crest {
+    display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: 5px;
+    color: var(--tone); border: 1px solid color-mix(in srgb, var(--glow) 58%, transparent);
+    border-radius: 14px; background: linear-gradient(160deg, color-mix(in srgb, var(--glow) 24%, #101821), #101821);
+    box-shadow: inset 0 1px color-mix(in srgb, var(--tone) 25%, transparent), 0 0 28px color-mix(in srgb, var(--glow) 27%, transparent);
+  }
+  #sprout-streak-preview .crest > [data-emblem] { display: none; }
+  #sprout-streak-preview[data-tier="three"] [data-emblem="three"],
+  #sprout-streak-preview[data-tier="five"] [data-emblem="five"],
+  #sprout-streak-preview[data-tier="ten"] [data-emblem="ten"],
+  #sprout-streak-preview[data-tier="ongoing"] [data-emblem="ongoing"] { display: grid; place-items: center; }
+  #sprout-streak-preview .score { display: flex; align-items: baseline; gap: 8px; color: var(--tone); }
+  #sprout-streak-preview .score strong { font: 720 clamp(45px, 9vw, 65px)/.94 var(--digits); letter-spacing: -.09em; padding-inline-end: .06em; }
+  #sprout-streak-preview .score span { font-size: clamp(20px, 4vw, 28px); font-weight: 650; }
+  #sprout-streak-preview .confirm-label { color: #d2deeb; font-size: 12px; letter-spacing: .07em; }
+  #sprout-streak-preview .settlement {
+    min-height: 48px; border-top: 1px solid var(--line); font-size: 12px;
+  }
+  #sprout-streak-preview .settlement-result { display: flex; align-items: center; gap: 6px; color: var(--mint); }
+  #sprout-streak-preview .settlement-streak { color: var(--tone); font-weight: 630; font-variant-numeric: tabular-nums; }
+  #sprout-streak-preview .controls { display: grid; gap: 8px; }
+  #sprout-streak-preview .choices { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+  #sprout-streak-preview .control-foot { display: flex; justify-content: space-between; align-items: center; gap: 9px; }
+  #sprout-streak-preview .controls button {
+    min-width: 0; min-height: 39px; border: 1px solid #344657; border-radius: 8px; padding: 0 6px;
+    font: 600 13px system-ui, sans-serif; color: #d5dfe9; background: #141d27; white-space: nowrap;
+  }
+  #sprout-streak-preview .controls button:is(:hover, [aria-pressed="true"]):not(:disabled) {
+    border-color: #4b9a83; background: #1a372f; color: #b3f5dd;
+  }
+  #sprout-streak-preview .controls button:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+  #sprout-streak-preview .controls button:disabled { color: #8b9ba9; background: #151b23; opacity: .66; }
+  #sprout-streak-preview .control-foot button { padding-inline: 10px; }
+  #sprout-streak-preview .cue { color-scheme: light dark; color: light-dark(#435261, #a2b2c1); font-size: 12px; }
+  #sprout-streak-preview i[data-fallback] { font-style: normal; line-height: 1; }
+  #sprout-streak-preview i[data-fallback]::before { content: attr(data-fallback); }
+  @media (pointer: coarse) {
+    #sprout-streak-preview .controls button { min-height: 44px; }
+  }
+  @media (max-width: 380px) {
+    #sprout-streak-preview .preview-wrap { padding: 9px; }
+    #sprout-streak-preview .terminal-head, #sprout-streak-preview .settlement { padding-inline: 10px; }
+    #sprout-streak-preview .product { gap: 7px; }
+    #sprout-streak-preview .brand { padding-inline-end: 7px; }
+  }
+</style>
+
+<div id="sprout-streak-preview" data-tier="three" aria-label="Sprout 事件合约连胜动效">
+  <div class="preview-wrap viz-dotted-background">
+    <section class="terminal-sample" aria-label="事件合约结算样稿">
+      <header class="terminal-head">
+        <div class="product">
+          <span class="brand"><span class="brand-mark"><i data-lucide="sprout" data-fallback="♧" aria-hidden="true"></i></span>Sprout</span>
+          <span>事件合约</span>
+        </div>
+        <span class="mode">模拟 USDC</span>
+      </header>
+      <div class="market">
+        <div class="market-head">
+          <span class="market-name"><span class="asset" aria-hidden="true">₿</span><strong>BTC/USD</strong></span>
+          <span>5 分钟</span>
+        </div>
+        <canvas class="market-chart" aria-hidden="true"></canvas>
+        <div class="moment" aria-hidden="true">
+          <canvas class="effects"></canvas>
+          <div class="result">
+            <span class="crest">
+              <span data-emblem="three"><i data-lucide="circle-check" data-fallback="✓" aria-hidden="true"></i></span>
+              <span data-emblem="five"><i data-lucide="sparkles" data-fallback="✧" aria-hidden="true"></i></span>
+              <span data-emblem="ten"><i data-lucide="trophy" data-fallback="♛" aria-hidden="true"></i></span>
+              <span data-emblem="ongoing"><i data-lucide="zap" data-fallback="ϟ" aria-hidden="true"></i></span>
+            </span>
+            <div class="score"><strong>3</strong><span>连胜</span></div>
+            <p class="confirm-label">结算获胜</p>
+          </div>
+        </div>
+      </div>
+      <footer class="settlement">
+        <span class="settlement-result"><i data-lucide="check" data-fallback="✓" aria-hidden="true"></i> BTC/USD · 结算获胜</span>
+        <span class="settlement-streak" role="status">3 连胜</span>
+      </footer>
+    </section>
+    <div class="controls" aria-label="播放连胜动画">
+      <div class="choices">
+        <button class="cursor-interaction" type="button" data-wins="3" aria-pressed="true">3 连胜</button>
+        <button class="cursor-interaction" type="button" data-wins="5" aria-pressed="false">5 连胜</button>
+        <button class="cursor-interaction" type="button" data-wins="10" aria-pressed="false">10 连胜</button>
+        <button class="cursor-interaction" type="button" data-wins="11" aria-pressed="false">11 连胜起</button>
+      </div>
+      <div class="control-foot">
+        <span class="cue">薄荷环 · 1.1 秒</span>
+        <button class="cursor-interaction" type="button" data-next disabled>模拟下一胜</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  (() => {
+    const root = document.getElementById('sprout-streak-preview');
+    const chart = root.querySelector('.market-chart');
+    const effects = root.querySelector('.effects');
+    const moment = root.querySelector('.moment');
+    const result = root.querySelector('.result');
+    const buttons = Array.from(root.querySelectorAll('[data-wins]'));
+    const next = root.querySelector('[data-next]');
+    const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
+    const levels = {
+      three: { label: '薄荷环', seconds: 1.1, color: '119, 233, 197', particles: 9 },
+      five: { label: '紫光双环', seconds: 1.5, color: '185, 151, 255', particles: 20 },
+      ten: { label: '金色里程碑', seconds: 1.9, color: '255, 208, 125', particles: 46 },
+      ongoing: { label: '金色快闪', seconds: 1.05, color: '255, 208, 125', particles: 14 },
+    };
+    const prices = [11, 15, 13, 20, 18, 13, 16, 23, 29, 25, 28, 27, 34, 30, 36, 43, 40, 34, 41, 47, 44, 50, 46, 54, 53, 61, 59, 64, 58, 67, 70, 64];
+    const tau = Math.PI * 2;
+    let count = 3;
+    let frame = 0;
+    let hideTimer = 0;
+    let entry;
+    let exit;
+
+    function canvasArea(canvas) {
+      const { width, height } = canvas.getBoundingClientRect();
+      const density = Math.min(2, devicePixelRatio || 1);
+      canvas.width = Math.round(width * density);
+      canvas.height = Math.round(height * density);
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(density, 0, 0, density, 0, 0);
+      return { ctx, width, height };
+    }
+
+    function drawChart() {
+      const { ctx, width, height } = canvasArea(chart);
+      const left = 16, top = 47, bottom = height - 21;
+      const priceY = value => bottom - (bottom - top) * (value + 4) / 82;
+      const step = (width - 2 * left) / prices.length;
+      ctx.strokeStyle = '#24303b';
+      ctx.lineWidth = .7;
+      ctx.beginPath();
+      for (let row = 0; row <= 5; row++) {
+        const y = top + row * (bottom - top) / 5;
+        ctx.moveTo(left, y);
+        ctx.lineTo(width - left, y);
+      }
+      for (let col = 0; col <= 8; col++) {
+        const x = left + col * (width - 2 * left) / 8;
+        ctx.moveTo(x, top);
+        ctx.lineTo(x, bottom);
+      }
+      ctx.stroke();
+      prices.forEach((close, i) => {
+        const open = prices[i - 1] ?? 9;
+        const x = left + (i + .5) * step;
+        const bodyWidth = Math.max(2, Math.min(9, step * .66));
+        const topY = Math.min(priceY(open), priceY(close));
+        ctx.fillStyle = ctx.strokeStyle = close >= open ? '#329d86' : '#a96076';
+        ctx.beginPath();
+        ctx.moveTo(x, priceY(Math.max(open, close) + 1.8 + i % 5));
+        ctx.lineTo(x, priceY(Math.min(open, close) - 2.7 - i % 3));
+        ctx.stroke();
+        ctx.fillRect(x - bodyWidth / 2, topY, bodyWidth, Math.max(2, Math.abs(priceY(open) - priceY(close))));
+      });
+    }
+
+    function paint(ctx, width, height, name, level, progress) {
+      ctx.clearRect(0, 0, width, height);
+      const x = width / 2;
+      const y = height / 2 + 3;
+      const motion = 1 - Math.pow(1 - progress, 3);
+      const fade = 1 - progress;
+      const compact = Math.min(1, width / 460);
+      const ink = alpha => 'rgba(' + level.color + ', ' + Math.max(0, Math.min(1, alpha)) + ')';
+      const ring = (radius, alpha, start = 0, length = tau) => {
+        ctx.strokeStyle = ink(alpha);
+        ctx.beginPath();
+        ctx.arc(x, y, radius, start, start + length);
+        ctx.stroke();
+      };
+      ctx.lineWidth = 1.25;
+      if (name === 'three') {
+        ring((46 + motion * 43) * compact, .76 * fade);
+      } else if (name === 'five') {
+        ring((54 + motion * 43) * compact, .87 * fade, progress * 3.1, 4.5);
+        ring((69 + motion * 49) * compact, .48 * fade, 3.2 - progress * 2.9, 4.1);
+      } else if (name === 'ten') {
+        ring((49 + motion * 79) * compact, .76 * fade);
+        ring((72 + motion * 96) * compact, .32 * fade);
+        for (let i = 0; i < 12; i++) {
+          const angle = i * tau / 12 + .16;
+          const radius = compact * (61 + 34 * motion);
+          const length = compact * (11 + 24 * fade);
+          ctx.strokeStyle = ink(.50 * fade);
+          ctx.beginPath();
+          ctx.moveTo(x + Math.cos(angle) * radius, y + Math.sin(angle) * radius);
+          ctx.lineTo(x + Math.cos(angle) * (radius + length), y + Math.sin(angle) * (radius + length));
+          ctx.stroke();
+        }
+      } else {
+        const xStart = x + (motion - .60) * width * .55;
+        const trail = ctx.createLinearGradient(xStart - 91, y + 32, xStart + 78, y - 33);
+        trail.addColorStop(0, ink(0));
+        trail.addColorStop(.58, ink(.50 * fade));
+        trail.addColorStop(1, ink(0));
+        ctx.strokeStyle = trail;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(xStart - 112, y + 39);
+        ctx.quadraticCurveTo(xStart - 16, y - 17, xStart + 102, y - 31);
+        ctx.stroke();
+      }
+      for (let i = 0; i < level.particles; i++) {
+        const angle = i * 2.399963;
+        const reach = compact * (49 + (81 + (i * 23 % 63)) * motion);
+        const dotX = x + Math.cos(angle) * reach;
+        const dotY = y + Math.sin(angle) * reach * .63 + progress * progress * (i % 6) * 3;
+        ctx.save();
+        ctx.translate(dotX, dotY);
+        ctx.rotate(angle + progress * (i % 5));
+        ctx.fillStyle = i % 5 === 2 && name === 'ten' ? 'rgba(119, 233, 197, ' + fade * .74 + ')' : ink(.85 * fade);
+        const size = 1.5 + (i % 3) * .7;
+        ctx.fillRect(-size / 2, -size / 2, size, i % 4 ? size : size * 2.7);
+        ctx.restore();
+      }
+    }
+
+    function play(value) {
+      count = value;
+      const name = value >= 11 ? 'ongoing' : value === 10 ? 'ten' : value === 5 ? 'five' : 'three';
+      const level = levels[name];
+      root.dataset.tier = name;
+      root.querySelector('.score strong').textContent = value;
+      root.querySelector('.settlement-streak').textContent = value + ' 连胜';
+      root.querySelector('.cue').textContent = level.label + ' · ' + level.seconds + ' 秒';
+      buttons.forEach(button => button.setAttribute('aria-pressed', String(Number(button.dataset.wins) === Math.min(11, value))));
+      next.disabled = value < 10;
+      cancelAnimationFrame(frame);
+      clearTimeout(hideTimer);
+      entry?.cancel();
+      exit?.cancel();
+      moment.hidden = false;
+      const { ctx, width, height } = canvasArea(effects);
+      if (motionPreference.matches) {
+        hideTimer = setTimeout(() => { moment.hidden = true; }, 1250);
+        return;
+      }
+      const duration = level.seconds * 1000;
+      entry = result.animate([
+        { transform: 'translateY(12px) scale(.88)', opacity: .38 },
+        { transform: 'translateY(0) scale(1)', opacity: 1 },
+      ], { duration: 365, easing: 'cubic-bezier(.2,.8,.25,1)' });
+      exit = moment.animate([{ opacity: 1 }, { opacity: 0 }], {
+        duration: 200, delay: duration - 200, fill: 'forwards', easing: 'ease-in',
+      });
+      const started = performance.now();
+      function step(now) {
+        const progress = Math.min(1, (now - started) / duration);
+        paint(ctx, width, height, name, level, progress);
+        if (progress < 1) frame = requestAnimationFrame(step);
+        else moment.hidden = true;
+      }
+      frame = requestAnimationFrame(step);
+    }
+
+    buttons.forEach(button => button.addEventListener('click', () => play(Number(button.dataset.wins))));
+    next.addEventListener('click', () => play(count + 1));
+    new ResizeObserver(drawChart).observe(chart);
+    drawChart();
+  })();
+</script>

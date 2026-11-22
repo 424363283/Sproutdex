@@ -155,7 +155,9 @@ export type ConfigRevision = ConfigDraft & {
   baseRevision: number;
   status: 'draft' | 'published' | 'superseded';
   createdBy: string;
+  createdByName?: string;
   approvedBy?: string;
+  approvedByName?: string;
   createdAt: string;
   publishedAt?: string;
 };
@@ -163,6 +165,7 @@ export type ConfigRevision = ConfigDraft & {
 export type AuditEntry = {
   id: string;
   subject: string;
+  subjectName?: string;
   action: string;
   resource: string;
   mode?: Mode;

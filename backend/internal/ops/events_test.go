@@ -362,6 +362,14 @@ func TestRealEventRoutesKeepWalletsAndRulesSeparate(t *testing.T) {
 	walletRequest(first, http.MethodPost, "/v1/events/demo-credit", "{}", http.StatusOK)
 	walletRequest(first, http.MethodPost, "/v1/real-events/demo-credit", "{}", http.StatusNotFound)
 	walletRequest(mainnet, http.MethodGet, "/v1/real-events/account", "", http.StatusForbidden)
+	const settlements = "/v1/real-events/settlements"
+	request(t, h, http.MethodGet, tradeURL+settlements, nil, testRequest{}, http.StatusUnauthorized)
+	walletRequest(mainnet, http.MethodGet, settlements, "", http.StatusForbidden)
+	walletRequest(first, http.MethodGet, settlements+"?cursor=invalid", "", http.StatusBadRequest)
+	progress := parseData[events.SettlementProgress](t, walletRequest(first, http.MethodGet, settlements, "", http.StatusOK))
+	if progress.Cursor != "0" || progress.WinStreak != 0 || len(progress.Milestones) != 0 {
+		t.Fatalf("unexpected cash settlements: %+v", progress)
+	}
 	account := parseData[events.Account](t, walletRequest(first, http.MethodGet, "/v1/real-events/account", "", http.StatusOK))
 	if account.Funding != "0" || account.Credited {
 		t.Fatalf("cash account included demo funds: %+v", account)

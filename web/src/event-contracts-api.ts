@@ -45,7 +45,10 @@ export type EventMarkets = EventPolicy & {
 export type EventAccount = {
   funding: string; event: string; frozen: string; credited: boolean; open: number; orderPaused?: boolean;
   pending?: number; pendingByMarket?: Record<string, number>; riskMaxAmount?: string; riskMaxOpen?: number; riskExpiresAt?: string;
+  settlementCursor?: string;
 };
+export type EventWinMilestone = { settlementId: string; symbol: EventSymbol; wins: number };
+export type EventSettlementProgress = { cursor: string; winStreak: number; milestones: EventWinMilestone[]; more: boolean };
 export type EventOrderRequest = {
   requestId?: string; orderId?: string; journalId?: string; status?: 'pending' | 'filled' | 'rejected'; errorCode?: string;
 };
@@ -147,7 +150,7 @@ const errorMessages: Record<string, string> = {
   event_rules_changed: '交易规则已更新，请核对后重新确认。',
   event_orders_paused: '此期限暂不接受新订单。',
   event_quote_timeout: '未能在时限内取得有效行情，本单已取消。',
-  event_price_deviation: '成交参考价超过你设定的最大偏差，请重新确认。',
+  event_price_deviation: '成交参考价超出允许的价格偏差，请重新下单。',
   event_risk_amount_limit: '钱包单笔额度已调整，请按当前额度重新确认。',
   event_risk_order_limit: '已达该钱包风控订单上限，请等待现有订单结算。',
   event_market_exposure_limit: '该市场当前已达全站赔付上限，请稍后再试。',
@@ -197,17 +200,4 @@ export async function eventRequest<T>(path: string, options: { signal?: AbortSig
     throw new EventRequestError(response.status, error.error);
   }
   return await response.json() as T;
-}
-
-
-export async function waitForEventOrder(initial: EventOrderRequest, owner: string, namespace: EventNamespace) {
-  let result = initial;
-  const deadline = Date.now() + 8000;
-  while (result.status === 'pending' && result.requestId && Date.now() < deadline) {
-    await new Promise(resolve => setTimeout(resolve, 400));
-    result = await eventRequest<EventOrderRequest>('/orders/requests/' + encodeURIComponent(result.requestId), { owner, namespace });
-  }
-  if (result.status === 'rejected') throw new EventRequestError(409, result.errorCode);
-  if (!result.orderId) throw new EventRequestError(503);
-  return result;
 }

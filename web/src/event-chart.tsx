@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { Button } from 'antd';
 import { CandlestickChart } from 'lucide-react';
 import type { EntityId, IChartWidgetApi } from '../public/charting_library/charting_library';
@@ -20,9 +20,10 @@ function addMovingAverages(chart: IChartWidgetApi) {
     chart.createStudy('Moving Average', true, false, { length }, { 'plot.color': color, 'plot.linewidth': 1 })));
 }
 
-export function EventChart({ symbol, enabled, unavailable, positions, now, marker, onClearMarker, active = true, namespace }: {
+export function EventChart({ symbol, enabled, unavailable, positions, now, marker, onClearMarker, active = true, namespace, streak, celebration }: {
   symbol: EventSymbol; enabled: boolean; unavailable: boolean; positions: readonly EventOrder[]; now: number;
   namespace?: EventNamespace; active?: boolean; marker?: EventOrder; onClearMarker: () => void;
+  streak?: ReactNode; celebration?: ReactNode;
 }) {
   const replay = marker?.outcome !== 'open' ? marker : undefined;
   const cutoff = replay && Date.parse(replay.expiresAt);
@@ -86,7 +87,7 @@ export function EventChart({ symbol, enabled, unavailable, positions, now, marke
   return <section id="event-contract-chart" className="panel chart-panel events-price-panel" tabIndex={-1} aria-label={symbol + ' 事件行情'}>
     <header className="panel-head">
       <h2><CandlestickChart size={17} aria-hidden />价格走势</h2>
-      <span className="chart-provider">TradingView</span>
+      <div className="events-chart-meta">{streak}<span className="chart-provider">TradingView</span></div>
     </header>
     {marker && <div className="events-chart-marker">
       <span>订单 #{marker.id} · 入场价 {priceText(marker.entryPrice)}
@@ -96,5 +97,6 @@ export function EventChart({ symbol, enabled, unavailable, positions, now, marke
     {unavailable ? <div className="chart-wrap"><EmptyState title="暂无开放标的" variant="chart" /></div> :
       <TradingChart symbol={enabled ? eventTicker(symbol) : undefined} active={active} loading={!enabled}
         createFeed={createFeed} volume={false} allowPageScroll compactOnMobile initialize={addMovingAverages} decorate={decorate} />}
+    {celebration}
   </section>;
 }

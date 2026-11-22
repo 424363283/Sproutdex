@@ -329,17 +329,18 @@ func userAccount(user int64, bucket string) string {
 }
 
 type Account struct {
-	Funding         string         `json:"funding"`
-	Event           string         `json:"event"`
-	Frozen          string         `json:"frozen"`
-	Credited        bool           `json:"credited"`
-	Open            int            `json:"open"`
-	Pending         int            `json:"pending,omitempty"`
-	PendingByMarket map[string]int `json:"pendingByMarket,omitempty"`
-	OrderPaused     bool           `json:"orderPaused,omitempty"`
-	RiskMaxAmount   string         `json:"riskMaxAmount,omitempty"`
-	RiskMaxOpen     int            `json:"riskMaxOpen,omitempty"`
-	RiskExpiresAt   *time.Time     `json:"riskExpiresAt,omitempty"`
+	Funding          string         `json:"funding"`
+	Event            string         `json:"event"`
+	Frozen           string         `json:"frozen"`
+	Credited         bool           `json:"credited"`
+	Open             int            `json:"open"`
+	Pending          int            `json:"pending,omitempty"`
+	PendingByMarket  map[string]int `json:"pendingByMarket,omitempty"`
+	OrderPaused      bool           `json:"orderPaused,omitempty"`
+	RiskMaxAmount    string         `json:"riskMaxAmount,omitempty"`
+	RiskMaxOpen      int            `json:"riskMaxOpen,omitempty"`
+	RiskExpiresAt    *time.Time     `json:"riskExpiresAt,omitempty"`
+	SettlementCursor string         `json:"settlementCursor"`
 }
 
 func (s *Service) Account(ctx context.Context, user int64) (Account, error) {
@@ -355,9 +356,10 @@ func (s *Service) Account(ctx context.Context, user int64) (Account, error) {
 		coalesce((SELECT balance FROM event_accounts WHERE account=$4),0),
 		EXISTS(SELECT 1 FROM event_journals WHERE user_id=$1 AND kind='credit'),
 		(SELECT count(*) FROM event_orders WHERE user_id=$1 AND outcome IS NULL),
-		coalesce((SELECT sum(total) FROM waiting),0),coalesce((SELECT jsonb_object_agg(market,total) FROM waiting),'{}')`,
+		coalesce((SELECT sum(total) FROM waiting),0),coalesce((SELECT jsonb_object_agg(market,total) FROM waiting),'{}'),
+		coalesce((SELECT j.id::text FROM event_journals j WHERE j.user_id=$1 AND j.kind='settlement' ORDER BY j.id DESC LIMIT 1),'0')`,
 		user, userAccount(user, "funding"), userAccount(user, "event"), userAccount(user, "frozen")).
-		Scan(&funding, &event, &frozen, &result.Credited, &result.Open, &result.Pending, &pending)
+		Scan(&funding, &event, &frozen, &result.Credited, &result.Open, &result.Pending, &pending, &result.SettlementCursor)
 	result.Funding, result.Event, result.Frozen = amount(funding), amount(event), amount(frozen)
 	if err != nil {
 		return result, err

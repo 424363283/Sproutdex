@@ -1,5 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Button, ConfigProvider, Form, Input, InputNumber, Modal, Segmented, Select, Table, notification } from 'antd';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Button, ConfigProvider, Input, Modal, Segmented, Select, Table, notification } from 'antd';
 import Decimal from 'decimal.js';
 import { ArrowDownRight, ArrowUpRight, Check, CircleAlert, Plus, Settings2, Timer, Wallet } from 'lucide-react';
 import { assetText } from './account-center-data';
@@ -12,11 +12,12 @@ import { MobileViewTabs, revealTradingSection } from './mobile-terminal';
 import { EventAssetIcon } from './event-asset-icon';
 import { EventMarketPicker } from './event-market-picker';
 import { EventMarketStrip } from './event-market-strip';
+import { EventStreakAnimation, EventStreakCount, useEventStreak } from './event-streak';
 import { buyTheme, sellTheme } from './ticket-theme';
 import { useEventWalletSession, verifyEventWallet, walletNeedsVerification } from './event-wallet-session';
 import {
   EventRequestError, eventAssetEnabled, eventAssetLabel, eventErrorText, eventProfitBps, eventRateRanges, eventRateText, eventRequest, fetchEventPositions,
-  legacyEventAssets, readEventHistory, waitForEventOrder, type EventOrderRequest, type EventAccount, type EventAction, type EventHistoryItems, type EventHistoryView,
+  legacyEventAssets, readEventHistory, type EventOrderRequest, type EventAccount, type EventAction, type EventHistoryItems, type EventHistoryView,
   type EventMarket, type EventMarkets, type EventNamespace, type EventOrder, type EventSymbol,
 } from './event-contracts-api';
 import { EventCashFunding } from './event-cash-funding';
@@ -24,6 +25,7 @@ import './event-contracts.css';
 
 const amounts = /^[0-9]{1,7}(\.[0-9]{1,6})?$/;
 const presets = [5, 10, 25, 50];
+const maxOrderDeviationBps = 10;
 const noPositions: EventOrder[] = [];
 const requestNotice = 'events-request';
 const readNotice = 'events-read';
@@ -34,6 +36,7 @@ const mobileViews = [
 const walletNotice = 'events-wallet';
 
 type Props = { mobile?: boolean; mode: LiveMode; owner?: Address; getProvider: FundingProvider; onConnect: () => void; namespace?: EventNamespace; switchNamespace?: (value: EventNamespace) => void };
+type QueuedOrder = { id: string; symbol: EventSymbol; seconds: number };
 
 function pendingKey(owner: Address, namespace: EventNamespace, mode: LiveMode) {
   return namespace === 'events' ? 'sprout:event-request:' + owner : 'sprout:real-event-request:' + mode + ':' + owner.toLowerCase();
@@ -56,6 +59,17 @@ function saveAction(owner: Address, namespace: EventNamespace, mode: LiveMode, a
   } catch { /* The current page retains the request. */ }
 }
 
+function restoreQueuedOrders(key?: string): QueuedOrder[] {
+  if (!key) return [];
+  try {
+    const stored: unknown = JSON.parse(sessionStorage.getItem(key) ?? '[]');
+    if (Array.isArray(stored)) return stored.filter(item =>
+      item && typeof item.id === 'string' && /^\d+$/.test(item.id) &&
+      typeof item.symbol === 'string' && Number.isInteger(item.seconds));
+  } catch { /* The browser can block access to storage. */ }
+  return [];
+}
+
 export default function EventContracts({ mobile, mode, owner, getProvider, onConnect, namespace = 'events', switchNamespace }: Props) {
   const [notify, notificationHolder] = notification.useNotification({ placement: 'topRight', top: 66, duration: 5, maxCount: 3 });
   const cash = namespace === 'real-events';
@@ -71,8 +85,9 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
   const periodGroup = useId();
   const [direction, setDirection] = useState<'up' | 'down'>('up');
   const [stake, setStake] = useState('');
-  const [deviation, setDeviation] = useState(10);
-  const [waitingForOrder, setWaitingForOrder] = useState(false);
+  const queuedKey = owner && pendingKey(owner, namespace, mode) + ':queued';
+  const [queuedOrders, setQueuedOrders] = useState(() => restoreQueuedOrders(queuedKey));
+  const queuedRef = useRef(queuedOrders);
   const [transferAmount, setTransferAmount] = useState('');
   const transferAmountId = useId();
   const [transferDirection, setTransferDirection] = useState<'to_event' | 'to_funding'>('to_event');
@@ -81,6 +96,7 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
   const [chartOrder, setChartOrder] = useState<EventOrder>();
   const [session, setVerified] = useEventWalletSession(mode, owner);
   const verified = session === true;
+  const { wins, milestone, refresh: refreshStreak } = useEventStreak(owner, namespace, verified);
   const checkingSession = Boolean(owner && session === undefined);
   const [signing, setSigning] = useState(false);
   const [account, setAccount] = useState<EventAccount>();
@@ -97,6 +113,25 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
   const lock = useRef(false);
   const [busy, setBusy] = useState(false);
   const workspace = useRef<HTMLDivElement>(null);
+
+  const updateQueuedOrders = useCallback((update: (orders: QueuedOrder[]) => QueuedOrder[]) => {
+    const orders = update(queuedRef.current);
+    queuedRef.current = orders;
+    setQueuedOrders(orders);
+    if (queuedKey) {
+      try {
+        if (orders.length) sessionStorage.setItem(queuedKey, JSON.stringify(orders));
+        else sessionStorage.removeItem(queuedKey);
+      } catch { /* The current page retains the accepted orders. */ }
+    }
+  }, [queuedKey]);
+
+  const showFilledOrder = useCallback((orderId: string, key: string) => {
+    setView('open');
+    setCursor('');
+    setChartOrder(undefined);
+    notify.success({ key, className: 'event-toast', role: 'status', title: '订单 #' + orderId + ' 已成交' });
+  }, [notify]);
 
   useLayoutEffect(() => {
     const grid = workspace.current;
@@ -154,6 +189,7 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
           setAccount(wallet);
           setPositions(orders);
           setAccountError(undefined);
+          await refreshStreak(wallet.settlementCursor, signal);
         }
         return orders.length ? 2000 : 5000;
       } catch (error) {
@@ -164,7 +200,39 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
         return 5000;
       }
     });
-  }, [owner, verified, revision, namespace]);
+  }, [owner, verified, revision, namespace, refreshStreak]);
+
+  useEffect(() => {
+    if (!verified || !owner || !queuedOrders.length) return;
+    return pollWhenVisible(async signal => {
+      const results = await Promise.allSettled(queuedOrders.map(async ({ id }) => ({
+        id,
+        result: await eventRequest<EventOrderRequest>('/orders/requests/' + encodeURIComponent(id), { owner, namespace, signal }),
+      })));
+      if (signal.aborted) return 1500;
+      const finished = new Set<string>();
+      for (const read of results) {
+        if (read.status === 'rejected') {
+          if (walletNeedsVerification(read.reason)) setVerified(false);
+          continue;
+        }
+        const { id, result } = read.value;
+        const key = 'events-order-' + id;
+        if (result.status === 'rejected') {
+          finished.add(id);
+          notify.error({ key, className: 'event-toast', title: '下单失败', description: eventErrorText(new EventRequestError(409, result.errorCode)) });
+        } else if (result.orderId) {
+          finished.add(id);
+          showFilledOrder(result.orderId, key);
+        }
+      }
+      if (finished.size) {
+        updateQueuedOrders(orders => orders.filter(order => !finished.has(order.id)));
+        setRevision(current => current + 1);
+      }
+      return results.some(read => read.status === 'rejected') ? 1500 : 400;
+    });
+  }, [owner, verified, namespace, queuedOrders, notify, showFilledOrder, setVerified, updateQueuedOrders]);
 
   useEffect(() => {
     if (!verified || !owner || view === 'open' || (mobile && mobileView !== 'history')) return;
@@ -215,23 +283,27 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
     pending.current = action;
     saveAction(owner, namespace, mode, action);
     try {
-      let result = await eventRequest<EventOrderRequest>(action.path, { owner, action, namespace });
-      if (action.path === '/orders' && result.status) {
-        setWaitingForOrder(result.status === 'pending');
-        result = await waitForEventOrder(result, owner, namespace);
+      const result = await eventRequest<EventOrderRequest>(action.path, { owner, action, namespace });
+      if (action.path === '/orders') {
+        if (result.status === 'rejected') throw new EventRequestError(409, result.errorCode);
+        if (result.status === 'pending' && result.requestId) {
+          const { symbol, seconds } = action.body as Pick<QueuedOrder, 'symbol' | 'seconds'>;
+          const id = result.requestId;
+          updateQueuedOrders(orders => orders.some(order => order.id === id) ? orders : [...orders, { id, symbol, seconds }]);
+        } else if (result.orderId) {
+          showFilledOrder(result.orderId, requestNotice);
+        } else {
+          throw new EventRequestError(503);
+        }
+      } else {
+        notify.success({
+          key: requestNotice, className: 'event-toast', role: 'status',
+          title: action.path === '/demo-credit' ? '模拟充值已完成' : '划转已完成',
+        });
       }
       saveAction(owner, namespace, mode);
       pending.current = undefined;
       setRetry(false);
-      if (result.orderId) {
-        setView('open');
-        setCursor('');
-        setChartOrder(undefined);
-      }
-      notify.success({
-        key: requestNotice, className: 'event-toast', role: 'status',
-        title: result.orderId ? '订单 #' + result.orderId + ' 已成交' : action.path === '/demo-credit' ? '模拟充值已完成' : '划转已完成',
-      });
     } catch (error) {
       const auth = walletNeedsVerification(error);
       const unknown = !(error instanceof EventRequestError) || error.status >= 500 || auth;
@@ -257,7 +329,6 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
       setRevision(current => current + 1);
       lock.current = false;
       setBusy(false);
-      setWaitingForOrder(false);
     }
   }
 
@@ -310,15 +381,19 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
   const totalLimit = hasActiveSymbol ? markets?.maxOpenBySymbol?.[symbol] ?? markets?.maxOpen : undefined;
   const symbolPositions = openPositions?.filter(order => order.symbol === symbol);
   const pendingByMarket = Object.entries(balances?.pendingByMarket ?? {});
-  const pendingForSymbol = pendingByMarket.filter(([key]) => key.startsWith(symbol + ':')).reduce((sum, [, count]) => sum + count, 0);
+  const pendingTotal = verified ? Math.max(balances?.pending ?? 0, queuedOrders.length) : 0;
+  const queuedForSymbol = queuedOrders.filter(order => order.symbol === symbol);
+  const pendingForSymbol = Math.max(queuedForSymbol.length,
+    pendingByMarket.filter(([key]) => key.startsWith(symbol + ':')).reduce((sum, [, count]) => sum + count, 0));
   const totalOpen = markets?.maxOpenBySymbol
     ? symbolPositions && symbolPositions.length + pendingForSymbol
-    : balances && balances.open + (balances.pending ?? 0);
+    : balances && balances.open + pendingTotal;
   const durationOpen = market && symbolPositions?.filter(order =>
     Date.parse(order.expiresAt) - Date.parse(order.acceptedAt) === market.seconds * 1000).length;
-  const durationPending = market ? balances?.pendingByMarket?.[symbol + ':' + market.seconds] ?? 0 : 0;
+  const durationPending = market ? Math.max(balances?.pendingByMarket?.[symbol + ':' + market.seconds] ?? 0,
+    queuedForSymbol.filter(order => order.seconds === market.seconds).length) : 0;
   const walletSlots = balances?.riskMaxOpen !== undefined
-    ? balances.riskMaxOpen - balances.open - (balances.pending ?? 0) : Infinity;
+    ? balances.riskMaxOpen - balances.open - pendingTotal : Infinity;
   const durationSlots = market?.maxOpen !== undefined && durationOpen !== undefined ? market.maxOpen - durationOpen - durationPending : Infinity;
   const slots = totalLimit !== undefined && totalOpen !== undefined
     ? Math.max(0, Math.min(totalLimit - totalOpen, durationSlots, walletSlots)) : undefined;
@@ -357,7 +432,7 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
     if (retry) { retryAction(); return; }
     if (markets && market && canPlace) start('/orders', {
       symbol, seconds: market.seconds, direction, amount: stake, revision: markets.revision,
-      quoteId: quote?.id, maxDeviationBps: deviation,
+      quoteId: quote?.id, maxDeviationBps: maxOrderDeviationBps,
     });
   }
 
@@ -394,11 +469,14 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
     {cash ? '补充事件资金' : '补充模拟资金'}
   </Button> : <Button htmlType="submit" block type="primary" className={'action-primary submit' + (verified && direction === 'up' ? ' submit-buy' : '')}
     icon={!verified && <Wallet size={15} />} disabled={checkingSession || verified && !retry && !canPlace} loading={signing || busy}>
-    {!owner ? '连接钱包' : checkingSession ? '正在检查钱包会话' : !verified ? '签名验证钱包' : retry ? '重试同一请求' : waitingForOrder ? '待成交' : confirmLabel}
+    {!owner ? '连接钱包' : checkingSession ? '正在检查钱包会话' : !verified ? '签名验证钱包' : busy && pending.current?.path === '/orders' ? '提交中' : retry ? '重试同一请求' : confirmLabel}
   </Button>;
 
+  const streak = <EventStreakCount wins={wins} />;
+  const celebration = milestone && <EventStreakAnimation key={milestone.settlementId} milestone={milestone} />;
   const chart = <EventChart namespace={namespace} symbol={symbol} enabled={Boolean(markets)} unavailable={Boolean(markets && !hasActiveSymbol)} active={!mobile || mobileView === 'quote'}
     positions={openPositions ?? noPositions} now={now}
+    streak={!mobile && streak} celebration={!mobile && celebration}
     marker={focusedOrder?.symbol === symbol ? focusedOrder : undefined} onClearMarker={() => setChartOrder(undefined)} />;
   const orderForm = <section className={mobile ? 'phone-event-order' : 'panel order-panel'} aria-label="事件合约下单">
     <div className={mobile ? 'phone-event-tools' : 'panel-head'}>
@@ -410,7 +488,10 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
       </div>
     </div>
     <ConfigProvider theme={direction === 'down' ? sellTheme : buyTheme}>
-      <Form className="ticket" data-side={direction === 'down' ? 'sell' : 'buy'} onFinish={placeOrder}>
+      <form className="ticket" data-side={direction === 'down' ? 'sell' : 'buy'} onSubmit={event => {
+        event.preventDefault();
+        placeOrder();
+      }}>
         {mobile && directionControl}
         {market && <div className="events-ticket-section">
           <span className="events-field-label">结算期限</span>
@@ -450,9 +531,6 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
             {balances.riskMaxOpen && ' · 同时最多 ' + balances.riskMaxOpen + ' 单'}
             {balances.riskExpiresAt && ' · ' + new Date(balances.riskExpiresAt).toLocaleString('zh-CN') + ' 起重新计算额度'}</span>
         </p>}
-        {(waitingForOrder || Boolean(balances?.pending)) && <p className="events-ticket-note" role="status">
-          {waitingForOrder ? '订单待成交' : balances?.pending + ' 笔订单待成交'}
-        </p>}
         {!mobile && confirmOrder}
         <dl className="ticket-summary" aria-label="订单预览">
           <div className="events-preview-rate"><dt>净赔付率</dt><dd>{selectedProfit === undefined ? '—' : eventRateText(selectedProfit)}</dd></div>
@@ -464,8 +542,9 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
           </dd></div>
         </dl>
         {mobile && confirmOrder}
-        <p className="events-ticket-note">提交 1 秒后按有效预言机价成交，价格偏差上限 {(deviation / 100).toFixed(2)}%。到期后至少等 1 秒确认结算，同价退回本金。</p>
-      </Form>
+        {pendingTotal > 0 && <p className="events-ticket-note" role="status">已提交，{pendingTotal} 笔订单待成交</p>}
+        <p className="events-ticket-note">系统接单后至少等待 1 秒，再按有效预言机价成交。价格偏差上限 {(maxOrderDeviationBps / 100).toFixed(2)}%。到期后至少等 1 秒确认结算，同价退回本金。</p>
+      </form>
     </ConfigProvider>
   </section>;
   const funds = <section className="panel equity-panel events-equity" aria-label={fundingLabel}>
@@ -519,12 +598,16 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
         views={mobileViews.map(tab => tab.value === 'history' && openPositions !== undefined ? {
           ...tab, label: tab.label + ' ' + openPositions.length,
         } : tab)} active={mobileView} onSelect={selectMobileView} />
-      <div id="phone-event-quote" hidden={mobileView !== 'quote'}>
-        {chart}
-        {orderForm}
-        <details className="phone-event-funds"><summary>{fundingLabel}与订单额度</summary>{funds}</details>
+      {wins >= 3 && <div className="phone-event-streak">{streak}</div>}
+      <div className="phone-event-view">
+        <div id="phone-event-quote" hidden={mobileView !== 'quote'}>
+          {chart}
+          {orderForm}
+          <details className="phone-event-funds"><summary>{fundingLabel}与订单额度</summary>{funds}</details>
+        </div>
+        <div id="phone-event-history" hidden={mobileView !== 'history'}>{mobileView === 'history' && history}</div>
+        {celebration}
       </div>
-      <div id="phone-event-history" hidden={mobileView !== 'history'}>{mobileView === 'history' && history}</div>
     </> : <>
       <div className="panel events-market-overview">
         {assets.length > 0 && <EventMarketStrip assets={assets} ranges={rateRanges} selected={symbol} onSelect={selectMarket} />}
@@ -571,10 +654,6 @@ export default function EventContracts({ mobile, mode, owner, getProvider, onCon
             <dd>{markets.maxOpenBySymbol?.[parameterAsset.symbol] ?? markets.maxOpen ?? '—'} <small>笔</small></dd>
           </dl>
         </div>
-        <label className="events-order-deviation">最大价格偏差
-          <InputNumber aria-label="最大价格偏差（基点）" min={0} max={10000} precision={0}
-            value={deviation} onChange={value => setDeviation(value ?? 10)} addonAfter="基点" />
-        </label>
         <Table<EventMarket> size="small" pagination={false} rowKey="seconds" tableLayout="fixed"
           dataSource={enabledMarkets.filter(row => row.symbol === parameterAsset.symbol).sort((a, b) => a.seconds - b.seconds)}
           columns={[

@@ -44,6 +44,7 @@ func (s *Server) registerEvents(mux *http.ServeMux, name string) {
 	mux.HandleFunc("GET /v1/"+name+"/chart", s.tradeRequest(s.eventChart, false))
 	mux.HandleFunc("GET /v1/"+name+"/account", s.eventWallet(s.eventAccount, false))
 	mux.HandleFunc("GET /v1/"+name+"/account/summary", s.eventWallet(s.eventAccountSummary, false))
+	mux.HandleFunc("GET /v1/"+name+"/settlements", s.eventWallet(s.eventSettlements, false))
 	mux.HandleFunc("GET /v1/"+name+"/ledger", s.eventWallet(s.eventLedger, false))
 	mux.HandleFunc("GET /v1/"+name+"/orders", s.eventWallet(s.eventOrders, false))
 	if name == "events" {
@@ -159,6 +160,13 @@ func (s *Server) eventAccount(w http.ResponseWriter, r *http.Request, user int64
 func (s *Server) eventAccountSummary(w http.ResponseWriter, r *http.Request, user int64) {
 	result, err := s.eventEngine(r).WalletOrderTotals(r.Context(), user)
 	s.eventReply(w, result, err)
+}
+
+func (s *Server) eventSettlements(w http.ResponseWriter, r *http.Request, user int64) {
+	if after, ok := eventCursor(w, r); ok {
+		result, err := s.eventEngine(r).WinStreaks(r.Context(), user, after)
+		s.eventReply(w, result, err)
+	}
 }
 
 func eventCursor(w http.ResponseWriter, r *http.Request) (int64, bool) {

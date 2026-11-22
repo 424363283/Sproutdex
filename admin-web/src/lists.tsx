@@ -21,10 +21,12 @@ export function Network({ mode }: { mode?: Mode }) {
   return <Tag className={`network-tag network-${mode}`}>{networkName(mode)}</Tag>;
 }
 
-export function Identifier({ value, full = false }: { value?: string; full?: boolean }) {
+export function Identifier({ value, name, full = false }: { value?: string; name?: string; full?: boolean }) {
   if (!value) return '—';
-  const label = full || value.length < 20 ? value : value.slice(0, 8) + '…' + value.slice(-6);
-  return <Typography.Text className="identifier" title={value} copyable={{ text: value, tooltips: ['复制', '已复制'] }}>{label}</Typography.Text>;
+  const displayName = name?.trim();
+  const label = displayName || (full || value.length < 20 ? value : value.slice(0, 8) + '…' + value.slice(-6));
+  return <Typography.Text className={displayName ? 'identifier-name' : 'identifier'}
+    title={value} copyable={{ text: value, tooltips: ['复制', '已复制'] }}>{label}</Typography.Text>;
 }
 
 export function useList<T>(path: string, initial: Filter) {
@@ -162,7 +164,7 @@ export function AuditPage() {
           { title: '时间', key: 'time', width: 175, render: (_, entry) => <Time value={entry.createdAt} /> },
           { title: '网络', key: 'mode', width: 90, render: (_, entry) => <Network mode={entry.mode} /> },
           { title: '操作', key: 'action', render: (_, entry) => auditActions[entry.action] ?? entry.action },
-          { title: '操作人', key: 'subject', render: (_, entry) => <Identifier value={entry.subject} /> },
+          { title: '操作人', key: 'subject', render: (_, entry) => <Identifier value={entry.subject} name={entry.subjectName} /> },
           { title: '关联记录', key: 'resource', render: (_, entry) => <Identifier value={entry.resource} /> },
         ]} />
     </Results>

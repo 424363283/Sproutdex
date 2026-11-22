@@ -22,11 +22,8 @@ type OrderRequest struct {
 }
 
 const orderRequestFields = `r.id::text,
-	CASE WHEN r.order_id IS NOT NULL THEN 'filled' WHEN r.error_code IS NOT NULL THEN 'rejected'
-		WHEN r.deadline_at<=statement_timestamp() THEN 'rejected' ELSE 'pending' END,
-	coalesce(r.order_id::text,''),coalesce(j.id::text,''),
-	coalesce(r.error_code,CASE WHEN r.order_id IS NULL AND r.deadline_at<=statement_timestamp()
-		THEN 'event_quote_timeout' END,'')`
+	CASE WHEN r.order_id IS NOT NULL THEN 'filled' WHEN r.error_code IS NOT NULL THEN 'rejected' ELSE 'pending' END,
+	coalesce(r.order_id::text,''),coalesce(j.id::text,''),coalesce(r.error_code,'')`
 
 func (s *Service) OrderRequest(ctx context.Context, user, id int64) (OrderRequest, error) {
 	var result OrderRequest

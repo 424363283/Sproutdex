@@ -310,10 +310,142 @@ it('shows the first-tier cap and tracks a queued order until execution', async (
   await act(async () => preset?.click());
   await act(async () => button('确认买涨').click());
   expect(orderForm?.textContent).toContain('订单待成交');
+  expect(button('等待现有订单结算').disabled).toBe(true);
   expect(document.body.querySelector('.event-toast')?.textContent ?? '').not.toContain('已成交');
+  const readsBeforeFill = reads.length;
   allowFill = true;
   await act(async () => {
-    await vi.waitFor(() => expect(reads.length).toBeGreaterThan(0), { timeout: 1500 });
+    await vi.waitFor(() => expect(reads.length).toBeGreaterThan(readsBeforeFill), { timeout: 1500 });
   });
   expect(document.body.querySelector('.event-toast')?.textContent).toContain('订单 #17 已成交');
+});
+
+it('posts immediately, releases the submit button on queue acknowledgement, and resumes queued orders after reload', async () => {
+  vi.useFakeTimers();
+  try {
+    const clickedAt = Date.now();
+    const posts: { key: string | null; time: number }[] = [];
+    let acknowledge!: (response: Response) => void;
+    let filled = false;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
+      if (url === '/v1/session') return Response.json({ mode: 'mainnet', address: owner });
+      if (url === '/v1/events/markets') return Response.json({
+        revision: 1, enabled: true, maxOpen: 3, source: 'fixture', serverTime: new Date().toISOString(),
+        quotes: { BTC: { id: '4', price: '60000', observedAt: new Date().toISOString() } },
+        markets: [{ symbol: 'BTC', seconds: 300, profitBps: 8500, minAmount: '1', maxAmount: '100', enabled: true }],
+      });
+      if (url === '/v1/events/account') return Response.json({ funding: '0', event: '100', frozen: '0', credited: true, open: 0 });
+      if (url === '/v1/events/orders' && options?.method === 'POST') {
+        posts.push({ key: new Headers(options.headers).get('Idempotency-Key'), time: Date.now() });
+        if (posts.length === 1) return new Promise<Response>(resolve => { acknowledge = resolve; });
+        return Response.json({ status: 'pending', requestId: '10' });
+      }
+      if (url.startsWith('/v1/events/orders/requests/')) {
+        const id = url.split('/').at(-1);
+        return Response.json(filled ? { status: 'filled', orderId: id === '9' ? '17' : '18' } : { status: 'pending', requestId: id });
+      }
+      if (url.startsWith('/v1/events/chart?')) return Response.json([]);
+      return Response.json({ items: [] });
+    }));
+    const render = (key: string) => root.render(<EventContracts key={key} mode="mainnet" owner={owner}
+      getProvider={() => undefined} onConnect={() => {}} />);
+    const status = () => host.querySelector('[aria-label="事件合约下单"] [role="status"]')?.textContent;
+    await act(async () => render('first'));
+    await act(async () => host.querySelector<HTMLButtonElement>('.events-presets button')?.click());
+    await act(async () => button('确认买涨').click());
+    expect(posts.map(post => post.time)).toEqual([clickedAt]);
+    expect(button('提交中').disabled).toBe(true);
+
+    await act(async () => acknowledge(Response.json({ status: 'pending', requestId: '9' })));
+    expect(status()).toContain('1 笔订单待成交');
+    const nextOrder = button('确认买涨');
+    expect(nextOrder.disabled).toBe(false);
+    expect(nextOrder.classList.contains('ant-btn-loading')).toBe(false);
+    await act(async () => nextOrder.click());
+    expect(status()).toContain('2 笔订单待成交');
+    expect(posts.map(post => post.time)).toEqual([clickedAt, clickedAt]);
+    expect(new Set(posts.map(post => post.key)).size).toBe(2);
+
+    await act(async () => render('reloaded'));
+    expect(status()).toContain('2 笔订单待成交');
+    expect(posts).toHaveLength(2);
+    expect(document.body.querySelector('.event-toast')?.textContent ?? '').not.toContain('已成交');
+    filled = true;
+    await act(async () => vi.advanceTimersByTimeAsync(400));
+    expect(status()).toBeUndefined();
+    const messages = document.body.querySelector('.ant-notification')?.textContent;
+    expect(messages).toContain('订单 #17 已成交');
+    expect(messages).toContain('订单 #18 已成交');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('plays each new win milestone in order and resumes the count after a reload', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal('scrollTo', vi.fn());
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query === '(prefers-reduced-motion: reduce)',
+      addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    })));
+    let latest = '105';
+    const seen: string[] = [];
+    const winCounts = [3, 5, 10, 11, 12];
+    const milestones = winCounts.map((wins, i) => ({ wins, symbol: 'BTC', settlementId: String(115 + i) }));
+    const now = new Date().toISOString();
+    vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
+      if (url === '/v1/session') return Response.json({ mode: 'mainnet', address: owner });
+      if (url === '/v1/events/markets') return Response.json({
+        revision: 1, enabled: true, source: 'fixture', serverTime: now, quotes: {},
+        markets: [{ symbol: 'BTC', seconds: 300, enabled: true, minAmount: '1', maxAmount: '100', profitBps: 8500 }],
+      });
+      if (url === '/v1/events/account') return Response.json({
+        funding: '0', event: '20', frozen: '0', credited: true, open: 0, settlementCursor: latest,
+      });
+      if (url.startsWith('/v1/events/settlements?')) {
+        expect(new Headers(options?.headers).get('X-Sprout-Wallet')).toBe(owner);
+        const cursor = new URL(url, 'https://sprout.test').searchParams.get('cursor')!;
+        seen.push(cursor);
+        return Response.json({
+          cursor: latest, winStreak: latest === '105' ? 2 : 12,
+          milestones: cursor === latest ? [] : milestones, more: false,
+        });
+      }
+      if (url.startsWith('/v1/events/chart?')) return Response.json([]);
+      return Response.json({ items: [] });
+    }));
+    const render = (key: string) => root.render(<EventContracts key={key} mobile mode="mainnet" owner={owner}
+      getProvider={() => undefined} onConnect={() => {}} />);
+    const animation = () => host.querySelector('.event-streak-animation');
+
+    await act(async () => render('initial'));
+    expect(seen).toEqual(['105']);
+    expect(animation()).toBeNull();
+
+    latest = '119';
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    const history = host.querySelector<HTMLButtonElement>('button[aria-controls="phone-event-history"]')!;
+    const firstAnimation = animation();
+    expect(firstAnimation).toBeTruthy();
+    await act(async () => history.click());
+    expect(animation()).toBe(firstAnimation);
+
+    for (const [i, wins] of winCounts.entries()) {
+      expect(animation()?.getAttribute('data-tier')).toBe(['three', 'five', 'ten', 'ongoing', 'ongoing'][i]);
+      expect(animation()?.querySelector('.event-streak-score strong')?.textContent).toBe(String(wins));
+      expect(host.querySelector('.event-streak-count')?.textContent).toBe(wins + ' 连胜');
+      await act(async () => vi.advanceTimersByTimeAsync(1250));
+    }
+    expect(animation()).toBeNull();
+    expect(seen).toEqual(['105', '105']);
+    expect(host.querySelector('.event-streak-count')?.textContent).toBe('12 连胜');
+
+    await act(async () => render('reloaded'));
+    expect(seen).toEqual(['105', '105', '119']);
+    expect(animation()).toBeNull();
+    expect(host.querySelector('.event-streak-count')?.textContent).toBe('12 连胜');
+  } finally {
+    vi.useRealTimers();
+  }
 });

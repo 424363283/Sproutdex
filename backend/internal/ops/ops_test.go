@@ -292,6 +292,63 @@ func TestVerifiedTransfersAndOperatorApprovals(t *testing.T) {
 	request(t, h, "GET", adminURL+"/admin-api/audit", nil, support, 200)
 }
 
+func TestAuditAndConfigDisplayStaffNames(t *testing.T) {
+	db := testDB(t)
+	ctx := context.Background()
+	s, err := New(ctx, db, Config{TradeOrigin: tradeURL, AdminOrigin: adminURL, InternalToken: secret, AllowLoopbackHTTP: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.oidc = &oidcClient{roles: map[string]string{}}
+	viewer := testStaff(t, s, "audit-viewer", "support")
+	h := s.Handler()
+
+	const creator = "local:configuration-author"
+	const approver = "local:configuration-reviewer"
+	for _, identity := range []struct{ subject, username, name string }{
+		{creator, "ops-lin", "运营 Lin"},
+		{approver, "ops-reviewer", ""},
+	} {
+		if _, err := db.Exec("INSERT INTO staff_roles(subject, role) VALUES ($1, 'operator')", identity.subject); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO staff_credentials(subject,username,display_name,password_hash,totp_secret,last_counter)
+			VALUES ($1,$2,$3,$4,$4,0)`, identity.subject, identity.username, identity.name, []byte{1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := audit(ctx, db, creator, "create_config_draft", "config/1", "mainnet"); err != nil {
+		t.Fatal(err)
+	}
+	if err := audit(ctx, db, "unknown-actor", "publish_config", "config/1", "mainnet"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO config_revisions(mode,revision,base_revision,status,deposit_enabled,announcement,created_by,approved_by)
+		VALUES ('mainnet',1,0,'published',true,'',$1,$2)`, creator, approver); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, search := range []string{"LIN", "ops-lin", creator} {
+		logs := parseData[page[auditEvent]](t, request(t, h, "GET", adminURL+"/admin-api/audit?q="+url.QueryEscape(search), nil, viewer, 200))
+		if len(logs.Items) != 1 || logs.Items[0].Subject != creator || logs.Items[0].SubjectName != "运营 Lin" {
+			t.Fatalf("unexpected audit match for %q: %+v", search, logs.Items)
+		}
+	}
+	logs := parseData[page[auditEvent]](t, request(t, h, "GET", adminURL+"/admin-api/audit?q=config%2F1", nil, viewer, 200))
+	if len(logs.Items) != 2 || logs.Items[0].Subject != "unknown-actor" || logs.Items[0].SubjectName != "" {
+		t.Fatalf("unexpected audit history: %+v", logs.Items)
+	}
+
+	revisions := parseData[page[Revision]](t, request(t, h, "GET", adminURL+"/admin-api/config?mode=mainnet", nil, viewer, 200))
+	if len(revisions.Items) != 1 {
+		t.Fatalf("unexpected revisions: %+v", revisions.Items)
+	}
+	item := revisions.Items[0]
+	if item.CreatedBy != creator || item.CreatedByName != "运营 Lin" || item.ApprovedBy != approver || item.ApprovedByName != "ops-reviewer" {
+		t.Fatalf("unexpected revision identities: %+v", item)
+	}
+}
+
 func TestOIDCSessionRequiresMFAAndBindsNonce(t *testing.T) {
 	db := testDB(t)
 	key, err := rsa.GenerateKey(rand.Reader, 2048)

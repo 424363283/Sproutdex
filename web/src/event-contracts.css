@@ -14,7 +14,7 @@
   --type-control: .875rem;
   display: flex; flex: 1 0 auto; flex-direction: column;
   gap: var(--panel-gap);
-  padding: 12px clamp(12px, 1.35vw, 24px) max(var(--ui-padding), env(safe-area-inset-bottom));
+  padding: var(--panel-gap) var(--terminal-inset) max(var(--ui-padding), env(safe-area-inset-bottom));
 }
 .events-shell .panel { border-color: var(--line); box-shadow: 0 2px 8px #03091033; }
 .events-shell .panel-head {
@@ -673,4 +673,3 @@
 
 
 .events-presets[data-limited="true"] { grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); }
-.events-order-deviation { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-block: 12px; }

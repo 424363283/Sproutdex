@@ -134,7 +134,7 @@ h1, h2, p { margin: 0; }
 .ant-table-placeholder .ops-empty-state { position: sticky; inset-inline-start: 0; max-width: 100cqi; }
 .list-footer { min-height: 64px; padding: 10px 15px; display: flex; align-items: center; justify-content: space-between; color: var(--muted); }
 .identifier, .amount { font-family: var(--mono); }
-.identifier { overflow-wrap: anywhere; }
+.identifier, .identifier-name { overflow-wrap: anywhere; }
 .amount { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .amount small { color: var(--muted); font-size: .85em; }
 .network-tag { border-color: #3a5049; margin-inline-end: 0; }

@@ -20,7 +20,9 @@ type Revision struct {
 	Announcement     string     `json:"announcement"`
 	FeeRateTenthsBps *int       `json:"feeRateTenthsBps"`
 	CreatedBy        string     `json:"createdBy"`
+	CreatedByName    string     `json:"createdByName,omitempty"`
 	ApprovedBy       string     `json:"approvedBy,omitempty"`
+	ApprovedByName   string     `json:"approvedByName,omitempty"`
 	CreatedAt        time.Time  `json:"createdAt"`
 	PublishedAt      *time.Time `json:"publishedAt,omitempty"`
 }
@@ -29,9 +31,10 @@ const configFields = `id::text,mode,revision,base_revision,status,deposit_enable
 	created_by,coalesce(approved_by,''),created_at,published_at`
 const configRows = "SELECT " + configFields + " FROM config_revisions"
 
-func configScan(row scanner, item *Revision) error {
-	return row.Scan(&item.ID, &item.Mode, &item.Revision, &item.BaseRevision, &item.Status, &item.DepositEnabled,
-		&item.Announcement, &item.FeeRateTenthsBps, &item.CreatedBy, &item.ApprovedBy, &item.CreatedAt, &item.PublishedAt)
+func configScan(row scanner, item *Revision, extra ...any) error {
+	fields := []any{&item.ID, &item.Mode, &item.Revision, &item.BaseRevision, &item.Status, &item.DepositEnabled,
+		&item.Announcement, &item.FeeRateTenthsBps, &item.CreatedBy, &item.ApprovedBy, &item.CreatedAt, &item.PublishedAt}
+	return row.Scan(append(fields, extra...)...)
 }
 
 func (s *Server) publishedConfig(w http.ResponseWriter, r *http.Request) {
@@ -74,8 +77,11 @@ func (s *Server) listConfig(w http.ResponseWriter, r *http.Request, _ Staff) {
 		fail(w, http.StatusBadRequest, "invalid_filter")
 		return
 	}
-	rows, err := s.db.QueryContext(r.Context(), configRows+` WHERE id<$1 AND ($2='' OR mode=$2)
-		AND ($3='' OR status=$3) ORDER BY id DESC LIMIT $4`, cursor, mode, status, limit+1)
+	rows, err := s.db.QueryContext(r.Context(), `SELECT `+configFields+`,
+		coalesce((SELECT coalesce(nullif(display_name,''),username) FROM staff_credentials WHERE subject=config_revisions.created_by),''),
+		coalesce((SELECT coalesce(nullif(display_name,''),username) FROM staff_credentials WHERE subject=config_revisions.approved_by),'')
+		FROM config_revisions WHERE id<$1 AND ($2='' OR mode=$2)
+		AND ($3='' OR status=$3) ORDER BY config_revisions.id DESC LIMIT $4`, cursor, mode, status, limit+1)
 	if err != nil {
 		s.serverError(w, "list configuration", err)
 		return
@@ -84,7 +90,7 @@ func (s *Server) listConfig(w http.ResponseWriter, r *http.Request, _ Staff) {
 	items := make([]Revision, 0, limit)
 	for rows.Next() {
 		var item Revision
-		if err := configScan(rows, &item); err != nil {
+		if err := configScan(rows, &item, &item.CreatedByName, &item.ApprovedByName); err != nil {
 			s.serverError(w, "read configuration", err)
 			return
 		}

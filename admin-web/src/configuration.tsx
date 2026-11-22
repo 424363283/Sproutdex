@@ -42,7 +42,7 @@ export function ConfigurationPage({ staff }: { staff: Staff }) {
             render: (_, config) => <Tag color={revisions[config.status]?.color}>{revisions[config.status]?.label ?? config.status}</Tag> },
           { title: '站内充值', key: 'deposit', width: 105, render: (_, config) => config.depositEnabled ? '开放' : '关闭' },
           { title: '服务费率', key: 'fee', width: 110, render: (_, config) => feeLabel(config.feeRateTenthsBps) },
-          { title: '创建人', key: 'creator', render: (_, config) => <Identifier value={config.createdBy} /> },
+          { title: '创建人', key: 'creator', render: (_, config) => <Identifier value={config.createdBy} name={config.createdByName} /> },
           { title: '生效时间', key: 'published', width: 167, render: (_, config) => <Time value={config.publishedAt} /> },
           { title: '操作', key: 'actions', width: 96,
             render: (_, config) => <Button type="link" onClick={() => setAction({ kind: 'inspect', config })}>
@@ -179,8 +179,8 @@ function RevisionModal({ config, staff, close }: { config: ConfigRevision; staff
       { key: 'deposit', label: '站内充值', children: config.depositEnabled ? '开放' : '关闭' },
       { key: 'fee', label: 'Sprout 服务费率', children: feeLabel(config.feeRateTenthsBps) },
       { key: 'announcement', label: '交易页提示', children: <span className="preserve-text">{config.announcement || '—'}</span> },
-      { key: 'creator', label: '创建人', children: <Identifier value={config.createdBy} full /> },
-      { key: 'approver', label: '审批人', children: <Identifier value={config.approvedBy} full /> },
+      { key: 'creator', label: '创建人', children: <Identifier value={config.createdBy} name={config.createdByName} full /> },
+      { key: 'approver', label: '审批人', children: <Identifier value={config.approvedBy} name={config.approvedByName} full /> },
       { key: 'published', label: '生效时间', children: <Time value={config.publishedAt} /> },
     ]} />
     {publish && <Alert type={config.mode === 'mainnet' ? 'warning' : 'info'} showIcon
