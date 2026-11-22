@@ -279,7 +279,7 @@ func (s *Server) finishStaffEnrollment(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, "complete staff enrollment", err)
 		return
 	}
-	s.setStaffSession(w, session)
+	s.setStaffSession(w, r, session)
 	w.WriteHeader(http.StatusNoContent)
 }
 

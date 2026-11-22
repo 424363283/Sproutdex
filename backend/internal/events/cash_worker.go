@@ -137,6 +137,9 @@ func (c *Cash) recordMovement(ctx context.Context, tx *sql.Tx, movement coreMove
 	if d.User == c.config.Treasury {
 		return bookMovement(ctx, tx, 0, hash, value, "reserve", "cash_reserve", "chain_clearing", "reserve")
 	}
+	if d.User == c.config.PartnerTreasury {
+		return bookMovement(ctx, tx, 0, hash, value, "partner", "partner_funding", "chain_clearing", "partner_budget")
+	}
 	// The UI's signing window does not change the ownership of a transfer
 	// that the chain accepted for this exact wallet, amount and nonce.
 	var user, id int64

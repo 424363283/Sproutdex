@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <meta name="referrer" content="no-referrer">
+    <title>Sprout 代理中心</title>
+    <link rel="stylesheet" href="/portal.css">
+    <script type="module" src="/portal.js"></script>
+  </head>
+  <body>
+    <header class="top">
+      <div class="top-inner">
+        <a class="brand" href="/">
+          <span class="brand-icon" aria-hidden="true"></span>
+          <span><strong>Sprout</strong><small>代理中心</small></span>
+        </a>
+        <div class="top-actions"><a href="/manage/">渠道运营</a><div id="session"></div></div>
+      </div>
+    </header>
+    <main class="layout" id="main" aria-busy="true">
+      <div class="title-row">
+        <div><h1>代理中心</h1><p>管理推广链接、代理团队和事件合约佣金。</p></div>
+        <span class="environment" id="environment" hidden></span>
+      </div>
+      <p id="feedback" class="notice" role="status" hidden></p>
+      <div id="content"><section class="panel"><p>正在读取代理中心。</p></section></div>
+    </main>
+  </body>
+</html>

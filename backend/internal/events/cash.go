@@ -25,6 +25,7 @@ var (
 type CashConfig struct {
 	Network, Address, Treasury, Token string
 	MaxTransfer, MaxCustody           string
+	PartnerTreasury                   string
 }
 
 type Cash struct {
@@ -36,12 +37,17 @@ type Cash struct {
 func OpenCash(ctx context.Context, db *sql.DB, cfg CashConfig) (*Cash, error) {
 	cfg.Address = strings.ToLower(cfg.Address)
 	cfg.Treasury = strings.ToLower(cfg.Treasury)
+	cfg.PartnerTreasury = strings.ToLower(cfg.PartnerTreasury)
 	maxTransfer, transferOK := units(cfg.MaxTransfer)
 	maxCustody, custodyOK := units(cfg.MaxCustody)
 	if (cfg.Network != "mainnet" && cfg.Network != "testnet") ||
 		!validCashAddress(cfg.Address) || !validCashAddress(cfg.Treasury) || cfg.Address == cfg.Treasury ||
 		!tokenFormat.MatchString(cfg.Token) || !transferOK || !custodyOK || maxTransfer > maxCustody {
 		return nil, errors.New("invalid real event custody configuration")
+	}
+	if cfg.PartnerTreasury != "" && (!validCashAddress(cfg.PartnerTreasury) ||
+		cfg.PartnerTreasury == cfg.Address || cfg.PartnerTreasury == cfg.Treasury) {
+		return nil, errors.New("invalid partner treasury wallet")
 	}
 
 	tx, err := db.BeginTx(ctx, nil)
@@ -73,9 +79,6 @@ func OpenCash(ctx context.Context, db *sql.DB, cfg CashConfig) (*Cash, error) {
 		if _, err := tx.ExecContext(ctx, cashSchema); err != nil {
 			return nil, err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE event_rules SET settings=jsonb_set(settings,'{enabled}','false') WHERE revision=1`); err != nil {
-			return nil, err
-		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO event_custody(id,network,address,treasury,token,max_transfer,max_custody)
 			VALUES(1,$1,$2,$3,$4,$5,$6)`, cfg.Network, cfg.Address, cfg.Treasury, cfg.Token, maxTransfer, maxCustody); err != nil {
 			return nil, err
@@ -91,6 +94,26 @@ func OpenCash(ctx context.Context, db *sql.DB, cfg CashConfig) (*Cash, error) {
 	if !matches {
 		return nil, errors.New("real event custody configuration differs from the initialized ledger")
 	}
+	if err := migratePayoutRules(ctx, tx, false); err != nil {
+		return nil, err
+	}
+	if err := migratePartners(ctx, tx, true); err != nil {
+		return nil, err
+	}
+	if cfg.PartnerTreasury != "" {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO event_partner_treasury(id,address) VALUES (1,$1) ON CONFLICT(id) DO NOTHING",
+			cfg.PartnerTreasury); err != nil {
+			return nil, err
+		}
+	}
+	var pinnedTreasury string
+	if err := tx.QueryRowContext(ctx, "SELECT coalesce((SELECT address FROM event_partner_treasury WHERE id=1),'')").Scan(&pinnedTreasury); err != nil {
+		return nil, err
+	}
+	if cfg.PartnerTreasury != "" && cfg.PartnerTreasury != pinnedTreasury {
+		return nil, errors.New("partner treasury differs from the initialized ledger")
+	}
+	cfg.PartnerTreasury = pinnedTreasury
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
@@ -105,7 +128,7 @@ func (c *Cash) Network() string { return c.config.Network }
 
 func (c *Cash) WalletID(ctx context.Context, address string) (int64, error) {
 	address = strings.ToLower(address)
-	if !validCashAddress(address) || address == c.config.Address || address == c.config.Treasury {
+	if !validCashAddress(address) || address == c.config.Address || address == c.config.Treasury || address == c.config.PartnerTreasury {
 		return 0, invalid("invalid_event_cash_wallet")
 	}
 	var id int64

@@ -3,22 +3,10 @@ CREATE TABLE IF NOT EXISTS event_rules (
     settings jsonb NOT NULL,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
-INSERT INTO event_rules (revision, settings)
-SELECT 1, jsonb_build_object('enabled', true, 'maxOpenBySymbol', jsonb_build_object('BTC', 16, 'ETH', 9), 'markets',
-    jsonb_agg(jsonb_build_object('symbol', symbol, 'seconds', seconds, 'profitBps', 8500,
-        'minAmount', '3', 'maxAmount', maximum, 'maxOpen', max_open, 'enabled', true) ORDER BY symbol, seconds))
-FROM (VALUES
-    ('BTC',180,'400',4), ('BTC',300,'2400',8), ('BTC',600,'1200',4),
-    ('BTC',900,'800',3), ('BTC',1800,'400',1), ('BTC',3600,'400',1),
-    ('ETH',180,'400',4), ('ETH',300,'400',4), ('ETH',600,'300',4), ('ETH',1800,'100',1)
-) AS markets(symbol, seconds, maximum, max_open)
-ON CONFLICT (revision) DO NOTHING;
-
 CREATE TABLE IF NOT EXISTS event_control (
     id integer PRIMARY KEY CHECK (id = 1),
     revision bigint NOT NULL REFERENCES event_rules(revision)
 );
-INSERT INTO event_control VALUES (1, 1) ON CONFLICT DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS event_wallets (
     address text PRIMARY KEY,

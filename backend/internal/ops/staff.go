@@ -14,6 +14,7 @@ import (
 )
 
 const staffCookie = "sprout_ops_staff"
+const partnerStaffCookie = "sprout_partner_staff"
 const flowCookie = "sprout_ops_flow"
 const staffTTL = 8 * time.Hour
 
@@ -215,7 +216,7 @@ func (s *Server) staffCallback(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, "staff session commit", err)
 		return
 	}
-	s.setStaffSession(w, secret)
+	s.setStaffSession(w, r, secret)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
@@ -236,8 +237,12 @@ func createStaffSession(ctx context.Context, tx *sql.Tx, r *http.Request, subjec
 	if err != nil {
 		return "", err
 	}
-	if previous := sessionToken(r, staffCookie); previous != "" {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM staff_sessions WHERE token_digest = $1", digest(previous)); err != nil {
+	cookie, _ := staffSessionCookie(r)
+	if isPartnerRequest(r) {
+		scope += ":partners"
+	}
+	if previous := sessionToken(r, cookie); previous != "" {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM staff_sessions WHERE token_digest = $1 AND auth_scope = $2", digest(previous), scope); err != nil {
 			return "", err
 		}
 	}
@@ -249,13 +254,30 @@ func createStaffSession(ctx context.Context, tx *sql.Tx, r *http.Request, subjec
 	return token, audit(ctx, tx, subject, "login", "session", "")
 }
 
-func (s *Server) setStaffSession(w http.ResponseWriter, token string) {
-	http.SetCookie(w, sessionCookie(staffCookie, "/admin-api", token, int(staffTTL.Seconds()), s.adminOrigin.Scheme == "https", http.SameSiteStrictMode))
+func staffSessionCookie(r *http.Request) (name, path string) {
+	if isPartnerRequest(r) {
+		return partnerStaffCookie, "/partner-api/manage"
+	}
+	return staffCookie, "/admin-api"
+}
+
+func (s *Server) writeStaffSession(w http.ResponseWriter, r *http.Request, token string, age int) {
+	origin := s.adminOrigin
+	if isPartnerRequest(r) {
+		origin = s.partnerOrigin
+	}
+	cookie, path := staffSessionCookie(r)
+	http.SetCookie(w, sessionCookie(cookie, path, token, age, origin.Scheme == "https", http.SameSiteStrictMode))
+}
+
+func (s *Server) setStaffSession(w http.ResponseWriter, r *http.Request, token string) {
+	s.writeStaffSession(w, r, token, int(staffTTL.Seconds()))
 }
 
 func (s *Server) staffSession(w http.ResponseWriter, r *http.Request) (Staff, bool) {
 	var staff Staff
-	secret := sessionToken(r, staffCookie)
+	cookie, _ := staffSessionCookie(r)
+	secret := sessionToken(r, cookie)
 	if (s.oidc == nil && s.localAuth == nil) || secret == "" {
 		fail(w, http.StatusUnauthorized, "staff_session_required")
 		return staff, false
@@ -275,7 +297,12 @@ func (s *Server) staffSession(w http.ResponseWriter, r *http.Request) (Staff, bo
 		return staff, false
 	}
 	local := strings.HasPrefix(staff.Subject, localStaffPrefix)
-	if (local && (s.localAuth == nil || scope != s.localAuth.scope)) ||
+	localScopeSuffix := ""
+	if isPartnerRequest(r) {
+		localScopeSuffix = ":partners"
+	}
+	if (local && (s.localAuth == nil || scope != s.localAuth.scope+localScopeSuffix)) ||
+		(isPartnerRequest(r) && !local) ||
 		(!local && (s.oidc == nil || scope != s.oidc.scope)) {
 		fail(w, http.StatusUnauthorized, "staff_session_required")
 		return staff, false
@@ -283,6 +310,10 @@ func (s *Server) staffSession(w http.ResponseWriter, r *http.Request) (Staff, bo
 	staff.Role = s.effectiveStaffRole(staff.Subject, override)
 	if !approvedRole(staff.Role) {
 		fail(w, http.StatusForbidden, "staff_role_required")
+		return staff, false
+	}
+	if isPartnerRequest(r) && !s.canManagePartners(staff.Subject, staff.Role) {
+		fail(w, http.StatusForbidden, "partner_staff_required")
 		return staff, false
 	}
 	return staff, true
@@ -305,7 +336,8 @@ func (s *Server) staffLogout(w http.ResponseWriter, r *http.Request, staff Staff
 		return
 	}
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, "DELETE FROM staff_sessions WHERE token_digest = $1", digest(sessionToken(r, staffCookie)))
+	cookie, _ := staffSessionCookie(r)
+	_, err = tx.ExecContext(ctx, "DELETE FROM staff_sessions WHERE token_digest = $1", digest(sessionToken(r, cookie)))
 	if err == nil {
 		err = audit(ctx, tx, staff.Subject, "logout", "session", "")
 	}
@@ -316,6 +348,6 @@ func (s *Server) staffLogout(w http.ResponseWriter, r *http.Request, staff Staff
 		s.serverError(w, "staff logout", err)
 		return
 	}
-	http.SetCookie(w, sessionCookie(staffCookie, "/admin-api", "", -1, s.adminOrigin.Scheme == "https", http.SameSiteStrictMode))
+	s.writeStaffSession(w, r, "", -1)
 	w.WriteHeader(http.StatusNoContent)
 }

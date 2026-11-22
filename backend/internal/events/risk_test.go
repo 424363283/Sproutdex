@@ -78,7 +78,7 @@ func TestEventRiskLimitsNewOrdersAndResetsAfterRelease(t *testing.T) {
 
 	flags, err := s.RiskFlags(ctx, 0, "first", "active")
 	if err != nil || len(flags.Items) != 1 || !flags.Items[0].WinTriggered || flags.Items[0].NetTriggered ||
-		flags.Items[0].NetProfit != "7.75" || flags.Items[0].WinStreak != 2 {
+		flags.Items[0].NetProfit != "7.27" || flags.Items[0].WinStreak != 2 {
 		t.Fatalf("expected one streak flag: %+v, %v", flags, err)
 	}
 	_, err = s.fillTestOrder(ctx, 1, "risk-blocked-order", intent)
@@ -107,14 +107,14 @@ func TestEventRiskLimitsNewOrdersAndResetsAfterRelease(t *testing.T) {
 	settle(open(1, "risk-first-after-release"), "60100")
 	assertLimited(1, false)
 
-	if _, err = s.SaveRiskPolicy(ctx, policy.Revision, RiskLimits{Enabled: true, WinLimit: 0, ProfitLimit: "4.25"}, audit); err != nil {
+	if _, err = s.SaveRiskPolicy(ctx, policy.Revision, RiskLimits{Enabled: true, WinLimit: 0, ProfitLimit: "4.09"}, audit); err != nil {
 		t.Fatal(err)
 	}
 	settle(bob, "60100")
 	assertLimited(2, true)
 	flags, err = s.RiskFlags(ctx, 0, "second", "active")
 	if err != nil || len(flags.Items) != 1 || flags.Items[0].WinTriggered || !flags.Items[0].NetTriggered ||
-		flags.Items[0].NetProfit != "4.25" {
+		flags.Items[0].NetProfit != "4.09" {
 		t.Fatalf("expected one profit flag: %+v, %v", flags, err)
 	}
 	assertReconciled(t, db)

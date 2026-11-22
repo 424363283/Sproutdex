@@ -14,6 +14,13 @@ import (
 	"golang.org/x/crypto/sha3"
 )
 
+func walletSessionCookie(r *http.Request) (name, path, site string) {
+	if isPartnerRequest(r) {
+		return "sprout_partner_wallet", "/partner-api", "partners"
+	}
+	return walletCookie, "/v1", "trade"
+}
+
 const walletCookie = "sprout_wallet"
 const walletTTL = 12 * time.Hour
 
@@ -81,6 +88,12 @@ func sessionCookie(name, path, value string, seconds int, secure bool, sameSite 
 }
 
 func (s *Server) walletChallenge(w http.ResponseWriter, r *http.Request) {
+	origin := s.tradeOrigin
+	purpose := "Sign in to access your Sprout funding records and inbox."
+	if isPartnerRequest(r) {
+		origin = s.partnerOrigin
+		purpose = "Sign in to the Sprout Partner Center."
+	}
 	var req struct {
 		Address string `json:"address"`
 		Mode    string `json:"mode"`
@@ -104,8 +117,8 @@ func (s *Server) walletChallenge(w http.ResponseWriter, r *http.Request) {
 	if req.Mode == "testnet" {
 		chain = 421614
 	}
-	message := fmt.Sprintf("%s wants you to sign in with your Ethereum account:\n%s\n\nSign in to access your Sprout funding records and inbox. This signature does not move assets.\n\nURI: %s\nVersion: 1\nChain ID: %d\nNonce: %s\nIssued At: %s\nExpiration Time: %s",
-		s.tradeOrigin.Host, displayAddress(address), s.tradeOrigin.String(), chain, nonce, now.Format(time.RFC3339), expires.Format(time.RFC3339))
+	message := fmt.Sprintf("%s wants you to sign in with your Ethereum account:\n%s\n\n%s This signature does not move assets.\n\nURI: %s\nVersion: 1\nChain ID: %d\nNonce: %s\nIssued At: %s\nExpiration Time: %s",
+		origin.Host, displayAddress(address), purpose, origin.String(), chain, nonce, now.Format(time.RFC3339), expires.Format(time.RFC3339))
 	result, err := s.db.ExecContext(r.Context(), `
 		INSERT INTO wallet_challenges (digest, mode, address, expires_at)
 		SELECT $1, $2, $3, $4 FROM (
@@ -123,6 +136,10 @@ func (s *Server) walletChallenge(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) verifyWallet(w http.ResponseWriter, r *http.Request) {
+	origin := s.tradeOrigin
+	if isPartnerRequest(r) {
+		origin = s.partnerOrigin
+	}
 	var req struct {
 		Message   string `json:"message"`
 		Signature string `json:"signature"`
@@ -130,7 +147,8 @@ func (s *Server) verifyWallet(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	if req.Message == "" || len(req.Message) > 2048 {
+	if len(req.Message) > 2048 || !strings.HasPrefix(req.Message, origin.Host+" wants you to sign in with your Ethereum account:\n") ||
+		!strings.Contains(req.Message, "\nURI: "+origin.String()+"\n") {
 		fail(w, http.StatusBadRequest, "invalid_challenge")
 		return
 	}
@@ -176,15 +194,16 @@ func (s *Server) verifyWallet(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, "wallet session token", err)
 		return
 	}
-	old := sessionToken(r, walletCookie)
+	cookie, cookiePath, site := walletSessionCookie(r)
+	old := sessionToken(r, cookie)
 	if old != "" {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM wallet_sessions WHERE token_digest = $1", digest(old)); err != nil {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM wallet_sessions WHERE token_digest = $1 AND site = $2", digest(old), site); err != nil {
 			s.serverError(w, "replace wallet session", err)
 			return
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO wallet_sessions (token_digest, user_id, expires_at)
-		VALUES ($1, $2, $3)`, digest(token), user.ID, time.Now().Add(walletTTL)); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO wallet_sessions (token_digest, user_id, expires_at, site)
+		VALUES ($1, $2, $3, $4)`, digest(token), user.ID, time.Now().Add(walletTTL), site); err != nil {
 		s.serverError(w, "store wallet session", err)
 		return
 	}
@@ -192,23 +211,24 @@ func (s *Server) verifyWallet(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, "wallet commit", err)
 		return
 	}
-	if old != "" {
+	if old != "" && site == "trade" {
 		s.notices.revoke(digest(old))
 	}
-	http.SetCookie(w, sessionCookie(walletCookie, "/v1", token, int(walletTTL.Seconds()), s.tradeOrigin.Scheme == "https", http.SameSiteStrictMode))
+	http.SetCookie(w, sessionCookie(cookie, cookiePath, token, int(walletTTL.Seconds()), origin.Scheme == "https", http.SameSiteStrictMode))
 	writeJSON(w, http.StatusOK, user)
 }
 
 func (s *Server) walletSession(w http.ResponseWriter, r *http.Request) (walletUser, bool) {
 	var user walletUser
-	token := sessionToken(r, walletCookie)
+	cookie, _, site := walletSessionCookie(r)
+	token := sessionToken(r, cookie)
 	if token == "" {
 		fail(w, http.StatusUnauthorized, "wallet_session_required")
 		return user, false
 	}
 	err := s.db.QueryRowContext(r.Context(), `SELECT u.id, u.address, u.mode FROM wallet_sessions AS s
-		JOIN wallet_users AS u ON s.user_id = u.id WHERE s.token_digest = $1 AND s.expires_at > now()`,
-		digest(token)).Scan(&user.ID, &user.Address, &user.Mode)
+		JOIN wallet_users AS u ON s.user_id = u.id WHERE s.token_digest = $1 AND s.site = $2 AND s.expires_at > now()`,
+		digest(token), site).Scan(&user.ID, &user.Address, &user.Mode)
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(w, http.StatusUnauthorized, "wallet_session_required")
 		return user, false
@@ -227,13 +247,20 @@ func (s *Server) walletInfo(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) walletLogout(w http.ResponseWriter, r *http.Request) {
-	if token := sessionToken(r, walletCookie); token != "" {
-		if _, err := s.db.ExecContext(r.Context(), "DELETE FROM wallet_sessions WHERE token_digest = $1", digest(token)); err != nil {
+	origin := s.tradeOrigin
+	if isPartnerRequest(r) {
+		origin = s.partnerOrigin
+	}
+	cookie, cookiePath, site := walletSessionCookie(r)
+	if token := sessionToken(r, cookie); token != "" {
+		if _, err := s.db.ExecContext(r.Context(), "DELETE FROM wallet_sessions WHERE token_digest = $1 AND site = $2", digest(token), site); err != nil {
 			s.serverError(w, "wallet logout", err)
 			return
 		}
-		s.notices.revoke(digest(token))
+		if site == "trade" {
+			s.notices.revoke(digest(token))
+		}
 	}
-	http.SetCookie(w, sessionCookie(walletCookie, "/v1", "", -1, s.tradeOrigin.Scheme == "https", http.SameSiteStrictMode))
+	http.SetCookie(w, sessionCookie(cookie, cookiePath, "", -1, origin.Scheme == "https", http.SameSiteStrictMode))
 	w.WriteHeader(http.StatusNoContent)
 }

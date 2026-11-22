@@ -158,7 +158,7 @@ func TestCustodyEndToEndKeepsSettlementDuringMismatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	health, err = f.Health(ctx)
-	if err != nil || health.Reserve != "91.5" || health.Reserved != "8.5" {
+	if err != nil || health.Reserve != "91.92" || health.Reserved != "8.08" {
 		t.Fatalf("profit was not reserved %+v, %v", health, err)
 	}
 	f.observe(159)
@@ -174,11 +174,11 @@ func TestCustodyEndToEndKeepsSettlementDuringMismatch(t *testing.T) {
 		t.Fatalf("settlement while paused found=%v err=%v", found, err)
 	}
 	acct, err = f.Engine.Account(ctx, user)
-	if err != nil || acct.Event != "33.5" || acct.Frozen != "0" {
+	if err != nil || acct.Event != "33.08" || acct.Frozen != "0" {
 		t.Fatalf("unexpected settled balance %+v, %v", acct, err)
 	}
 	f.observe(160)
-	if _, err := f.Engine.Transfer(ctx, user, "withdraw-funding", "to_funding", "33.5"); err != nil {
+	if _, err := f.Engine.Transfer(ctx, user, "withdraw-funding", "to_funding", "33.08"); err != nil {
 		t.Fatal(err)
 	}
 

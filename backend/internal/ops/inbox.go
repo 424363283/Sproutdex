@@ -181,7 +181,7 @@ func (s *Server) requireInboxSession(w http.ResponseWriter, r *http.Request, mod
 
 func (s *Server) lookupInboxSession(ctx context.Context, mode string, session *inboxSession) error {
 	return s.db.QueryRowContext(ctx, `SELECT u.id,u.created_at,s.expires_at FROM wallet_sessions s
-		JOIN wallet_users u ON u.id=s.user_id WHERE s.token_digest=$1 AND u.mode=$2 AND s.expires_at>now()`, session.digest, mode).
+		JOIN wallet_users u ON u.id=s.user_id WHERE s.token_digest=$1 AND u.mode=$2 AND s.site='trade' AND s.expires_at>now()`, session.digest, mode).
 		Scan(&session.userID, &session.createdAt, &session.expiresAt)
 }
 

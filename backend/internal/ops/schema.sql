@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS wallet_sessions (
     user_id bigint NOT NULL REFERENCES wallet_users(id),
     expires_at timestamptz NOT NULL
 );
+ALTER TABLE wallet_sessions ADD COLUMN IF NOT EXISTS site text NOT NULL DEFAULT 'trade';
 CREATE INDEX IF NOT EXISTS wallet_sessions_expiry ON wallet_sessions(expires_at);
 
 CREATE TABLE IF NOT EXISTS oidc_flows (

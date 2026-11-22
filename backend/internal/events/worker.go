@@ -17,6 +17,7 @@ const (
 
 func (s *Service) Run(ctx context.Context, log *slog.Logger) {
 	go s.runQuotes(ctx, log)
+	go s.runPartnerCredits(ctx, log)
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	requests := time.NewTicker(200 * time.Millisecond)

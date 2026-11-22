@@ -129,7 +129,8 @@ func TestEventRoutesScopeAndRulesAudit(t *testing.T) {
 	operator := testStaff(t, server, "events-operator", "operator")
 	state := parseData[events.AdminState](t, request(t, h, http.MethodGet, adminURL+"/admin-api/events/state", nil, support, http.StatusOK))
 	if state.Revision != 1 || state.Reserve != "100000" || len(state.Markets) != 10 ||
-		state.MaxOpenBySymbol["BTC"] != 16 || state.MaxOpenBySymbol["ETH"] != 9 {
+		state.MaxOpenBySymbol["BTC"] != 16 || state.MaxOpenBySymbol["ETH"] != 9 ||
+		state.Payouts[300].MaxBps != 8200 || state.Payouts[300].DefaultBps["BTC"] != 8180 || state.Payouts[3600].MaxBps != 8500 {
 		t.Fatalf("initial event configuration %+v", state)
 	}
 	body := struct {
@@ -138,6 +139,9 @@ func TestEventRoutesScopeAndRulesAudit(t *testing.T) {
 	}{BaseRevision: state.Revision, Rules: state.Rules}
 	body.Enabled = false
 	request(t, h, http.MethodPost, adminURL+"/admin-api/events/rules", body, support, http.StatusForbidden)
+	body.Markets[0].UpProfitBps = 8201
+	request(t, h, http.MethodPost, adminURL+"/admin-api/events/rules", body, operator, http.StatusBadRequest)
+	body.Markets[0].UpProfitBps = 0
 	next := parseData[events.Policy](t, request(t, h, http.MethodPost, adminURL+"/admin-api/events/rules", body, operator, http.StatusOK))
 	if next.Revision != 2 || next.Enabled {
 		t.Fatalf("published rules %+v", next)

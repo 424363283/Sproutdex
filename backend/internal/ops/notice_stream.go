@@ -128,7 +128,7 @@ func (s *Server) activeNoticeSessions(ctx context.Context, subs []*noticeSubscri
 		keys = append(keys, sub.session.digest)
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT token_digest FROM wallet_sessions
-		WHERE token_digest=ANY($1) AND expires_at>now()`, pq.Array(keys))
+		WHERE token_digest=ANY($1) AND site='trade' AND expires_at>now()`, pq.Array(keys))
 	if err != nil {
 		return nil, err
 	}

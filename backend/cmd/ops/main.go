@@ -56,6 +56,8 @@ func run(ctx context.Context) error {
 	}
 	config := ops.Config{
 		TradeOrigin: os.Getenv("SPROUT_OPS_TRADE_ORIGIN"), AdminOrigin: os.Getenv("SPROUT_OPS_ADMIN_ORIGIN"),
+		PartnerOrigin:     os.Getenv("SPROUT_PARTNERS_ORIGIN"),
+		PartnerStaff:      strings.Split(os.Getenv("SPROUT_PARTNERS_STAFF_SUBJECTS"), ","),
 		AllowLoopbackHTTP: os.Getenv("SPROUT_OPS_ALLOW_LOOPBACK_HTTP") == "1",
 		InternalToken:     os.Getenv("SPROUT_OPS_INTERNAL_TOKEN"),
 		OIDC:              oidc,
@@ -122,6 +124,7 @@ func run(ctx context.Context) error {
 			Network: os.Getenv("SPROUT_REAL_EVENTS_NETWORK"), Address: os.Getenv("SPROUT_REAL_EVENTS_CUSTODY"),
 			Treasury: os.Getenv("SPROUT_REAL_EVENTS_TREASURY"), Token: os.Getenv("SPROUT_REAL_EVENTS_TOKEN"),
 			MaxTransfer: os.Getenv("SPROUT_REAL_EVENTS_MAX_TRANSFER"), MaxCustody: os.Getenv("SPROUT_REAL_EVENTS_MAX_CUSTODY"),
+			PartnerTreasury: os.Getenv("SPROUT_PARTNER_TREASURY"),
 		})
 		if err != nil {
 			return err
@@ -139,7 +142,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	go s.RunNotices(ctx, listenerDSN)
-	if (config.EventsSimulation || config.RealEvents != nil) && os.Getenv("SPROUT_RENDER_ROLE") != "admin" {
+	if role := os.Getenv("SPROUT_RENDER_ROLE"); (config.EventsSimulation || config.RealEvents != nil) && role != "admin" && role != "partners" {
 		go s.RunEvents(ctx)
 	}
 

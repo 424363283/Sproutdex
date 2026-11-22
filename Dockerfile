@@ -25,6 +25,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && rm -rf /var/lib/apt/lists/*
 COPY --from=frontend /src/web/dist/ /srv/sprout/web/
 COPY --from=frontend /src/admin-web/dist/ /srv/sprout/admin/
+COPY partners-web/ /srv/sprout/partners/
 COPY --from=backend /out/ /usr/local/bin/
 COPY deploy/render/start.sh deploy/render/*.conf /opt/sprout/
 EXPOSE 10000

@@ -149,6 +149,9 @@ const auditActions: Record<string, string> = {
   publish_event_rules: '发布事件合约规则',
   publish_event_risk: '发布事件合约风控',
   release_event_risk: '解除事件合约开单暂停',
+  publish_partner_policy: '发布代理佣金计划',
+  review_partner: '审核代理状态',
+  fund_demo_partners: '补充代理模拟预算',
 };
 
 export function AuditPage() {

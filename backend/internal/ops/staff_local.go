@@ -398,6 +398,10 @@ func (s *Server) finishStaffPasswordLogin(w http.ResponseWriter, r *http.Request
 		staffTOTPError(w, challenge, "login_challenge_expired")
 		return
 	}
+	if isPartnerRequest(r) && !s.canManagePartners(credential.subject, role) {
+		fail(w, http.StatusForbidden, "partner_staff_required")
+		return
+	}
 	var subject string
 	if challenge != "" {
 		err := tx.QueryRowContext(ctx, `DELETE FROM staff_login_challenges WHERE token_digest = $1
@@ -434,7 +438,7 @@ func (s *Server) finishStaffPasswordLogin(w http.ResponseWriter, r *http.Request
 	if challenge != "" {
 		s.setStaffMFACookie(w, "", -1)
 	}
-	s.setStaffSession(w, secret)
+	s.setStaffSession(w, r, secret)
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -29,6 +29,8 @@ type Server struct {
 	db            *sql.DB
 	tradeOrigin   *url.URL
 	adminOrigin   *url.URL
+	partnerOrigin *url.URL
+	partnerStaff  map[string]bool
 	internalToken string
 	oidc          *oidcClient
 	localAuth     *staffLocalAuth
@@ -41,6 +43,8 @@ type Server struct {
 type Config struct {
 	TradeOrigin       string
 	AdminOrigin       string
+	PartnerOrigin     string
+	PartnerStaff      []string
 	AllowLoopbackHTTP bool
 	InternalToken     string
 	OIDC              OIDCConfig
@@ -59,6 +63,13 @@ func New(ctx context.Context, db *sql.DB, cfg Config) (*Server, error) {
 	if err != nil || admin.String() == trade.String() {
 		return nil, errors.New("SPROUT_OPS_ADMIN_ORIGIN must be distinct from the trading origin")
 	}
+	var partner *url.URL
+	if cfg.PartnerOrigin != "" {
+		partner, err = parseOrigin(cfg.PartnerOrigin, cfg.AllowLoopbackHTTP)
+		if err != nil || partner.Host == trade.Host || partner.Host == admin.Host {
+			return nil, errors.New("SPROUT_PARTNERS_ORIGIN must be distinct from the trading and admin origins")
+		}
+	}
 	if len(cfg.InternalToken) < 32 {
 		return nil, errors.New("SPROUT_OPS_INTERNAL_TOKEN must contain at least 32 characters")
 	}
@@ -74,8 +85,14 @@ func New(ctx context.Context, db *sql.DB, cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	server := &Server{db: db, tradeOrigin: trade, adminOrigin: admin, internalToken: cfg.InternalToken,
+	server := &Server{db: db, tradeOrigin: trade, adminOrigin: admin, partnerOrigin: partner, internalToken: cfg.InternalToken,
 		realEvents: cfg.RealEvents, oidc: client, localAuth: localAuth, log: logger, notices: noticeHub{clients: make(map[*noticeSubscription]struct{})}}
+	server.partnerStaff = make(map[string]bool, len(cfg.PartnerStaff))
+	for _, subject := range cfg.PartnerStaff {
+		if subject = strings.TrimSpace(subject); subject != "" {
+			server.partnerStaff[subject] = true
+		}
+	}
 	if cfg.EventsSimulation {
 		server.events = events.New(db)
 	}
@@ -183,6 +200,9 @@ func (s *Server) Handler() http.Handler {
 	if s.realEvents != nil {
 		s.registerEvents(mux, "real-events")
 		s.registerEventCash(mux)
+	}
+	if s.partnerOrigin != nil {
+		s.registerPartnerSite(mux)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

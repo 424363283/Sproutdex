@@ -22,7 +22,8 @@ func (s *Server) RunEvents(ctx context.Context) {
 }
 
 func realEventRequest(r *http.Request) bool {
-	return strings.HasPrefix(r.URL.Path, "/v1/real-events/") || strings.HasPrefix(r.URL.Path, "/admin-api/real-events/")
+	return strings.HasPrefix(r.URL.Path, "/v1/real-events/") || strings.HasPrefix(r.URL.Path, "/admin-api/real-events/") ||
+		strings.HasPrefix(r.URL.Path, "/partner-api/real-events/") || strings.HasPrefix(r.URL.Path, "/partner-api/manage/real-events/")
 }
 
 func (s *Server) eventEngine(r *http.Request) *events.Service {
@@ -71,7 +72,11 @@ func (s *Server) registerEvents(mux *http.ServeMux, name string) {
 }
 
 func (s *Server) eventWallet(handler func(http.ResponseWriter, *http.Request, int64), mutation bool) http.HandlerFunc {
-	return s.tradeRequest(func(w http.ResponseWriter, r *http.Request) {
+	return s.tradeRequest(s.eventWalletIdentity(handler), mutation)
+}
+
+func (s *Server) eventWalletIdentity(handler func(http.ResponseWriter, *http.Request, int64)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		user, ok := s.walletSession(w, r)
 		if !ok {
 			return
@@ -96,7 +101,7 @@ func (s *Server) eventWallet(handler func(http.ResponseWriter, *http.Request, in
 			return
 		}
 		handler(w, r, ownerID)
-	}, mutation)
+	}
 }
 
 func (s *Server) eventReply(w http.ResponseWriter, result any, err error) {

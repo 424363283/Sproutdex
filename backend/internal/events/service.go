@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -61,6 +62,12 @@ func Migrate(ctx context.Context, tx *sql.Tx) error {
 		return errors.New("simulation migration cannot run in the event custody schema")
 	}
 	if err := migrateEngine(ctx, tx); err != nil {
+		return err
+	}
+	if err := migratePayoutRules(ctx, tx, true); err != nil {
+		return err
+	}
+	if err := migratePartners(ctx, tx, false); err != nil {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, demoSeed)
@@ -171,20 +178,19 @@ func (r Rules) valid() bool {
 	seen := make(map[string]bool, len(r.Markets))
 	symbols := make(map[string]bool, len(eventAssets))
 	for _, market := range r.Markets {
-		switch market.Seconds {
-		case 60, 180, 300, 600, 900, 1800, 3600:
-		default:
+		if !slices.Contains(eventDurations, market.Seconds) {
 			return false
 		}
+		maxRate := maxProfitBps(market.Seconds)
 		minimum, minOK := units(market.MinAmount)
 		maximum, maxOK := units(market.MaxAmount)
 		key := market.Symbol + strconv.Itoa(market.Seconds)
 		if !symbolValid(market.Symbol) || seen[key] || !minOK || !maxOK || minimum > maximum ||
 			(!legacy && !openLimitValid(r.MaxOpenBySymbol[market.Symbol])) ||
 			(legacy && market.MaxOpen != 0) || (!legacy && !openLimitValid(market.MaxOpen)) ||
-			market.ProfitBps < 1 || market.ProfitBps > 10000 ||
-			market.UpProfitBps < 0 || market.UpProfitBps > 10000 ||
-			market.DownProfitBps < 0 || market.DownProfitBps > 10000 {
+			market.ProfitBps < 1 || market.ProfitBps > maxRate ||
+			market.UpProfitBps < 0 || market.UpProfitBps > maxRate ||
+			market.DownProfitBps < 0 || market.DownProfitBps > maxRate {
 			return false
 		}
 		seen[key] = true
@@ -305,14 +311,15 @@ func (s *Service) Markets(ctx context.Context) (MarketState, error) {
 
 type AdminState struct {
 	MarketState
-	Reserve  string `json:"reserve"`
-	Reserved string `json:"reserved"`
-	Open     int    `json:"open"`
+	Reserve  string                 `json:"reserve"`
+	Reserved string                 `json:"reserved"`
+	Open     int                    `json:"open"`
+	Payouts  map[int]PayoutSchedule `json:"payouts"`
 }
 
 func (s *Service) Admin(ctx context.Context) (AdminState, error) {
 	markets, err := s.Markets(ctx)
-	result := AdminState{MarketState: markets}
+	result := AdminState{MarketState: markets, Payouts: payoutSchedule()}
 	if err != nil {
 		return result, err
 	}

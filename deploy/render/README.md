@@ -1,6 +1,6 @@
 # 在 Render 发布 Sprout
 
-项目根目录的 `render.yaml` 创建两个 Free Web Service 和一个 Free PostgreSQL 实例。交易站运行 React、行情网关、交易端运营 API 和公告推送，默认使用 Hyperliquid 主网永续交易和模拟事件合约。管理站运行独立的后台页面和管理 API。两个服务使用新建的数据库和各自的 `onrender.com` HTTPS 地址。数据库免费期限为 30 天。 [Render 免费计划](https://render.com/docs/free)
+项目根目录的 `render.yaml` 创建三个 Free Web Service 和一个 Free PostgreSQL 实例。交易站运行 React、行情网关、交易端运营 API 和公告推送，默认使用 Hyperliquid 主网永续交易和模拟事件合约。管理站运行总后台。`sprout-partners` 提供独立代理中心和渠道运营入口。三个服务共用数据库，各自使用独立的 `onrender.com` HTTPS 地址。数据库免费期限为 30 天。 [Render 免费计划](https://render.com/docs/free)
 
 ## 连接私有仓库
 
@@ -19,8 +19,8 @@ gh repo create sprout-perps-mvp --private --source=. --remote=origin --push
 ## 部署 Blueprint
 
 1. 在 Render Dashboard 选择 **New → Blueprint**，连接私有仓库，选择 `main` 分支，使用默认文件路径 `render.yaml`。
-2. 在终端运行 `openssl rand -hex 32`，把结果填进 `sprout-perps-admin` 的 `SPROUT_OPS_AUTH_KEY`，并存入密码管理器。数据库连接和内部令牌由 Blueprint 配置。
-3. 核对两个服务和数据库都是 **Free**，然后点击 **Deploy Blueprint**。部署完成后，从服务详情页复制交易站和管理站各自实际分配的 URL。交易页访问 `/readyz` 可检查行情是否就绪。
+2. 在终端运行 `openssl rand -hex 32`，把结果填进管理站和代理站的 `SPROUT_OPS_AUTH_KEY`，并存入密码管理器。代理站的 `SPROUT_PARTNERS_TRADE_ORIGIN` 填实际交易站 HTTPS 源。数据库连接和内部令牌由 Blueprint 配置。
+3. 核对三个服务和数据库都是 **Free**，然后点击 **Deploy Blueprint**。部署完成后，从服务详情页复制各站实际分配的 URL。交易站访问 `/readyz` 可检查行情是否就绪，代理站访问 `/healthz` 可检查服务与数据库。
 
 [Render Blueprint 设置说明](https://render.com/docs/infrastructure-as-code)
 
@@ -42,7 +42,11 @@ bash -c '
 '
 ```
 
-在私密终端中打开命令输出的 30 分钟一次性邀请链接，设置后台密码并绑定验证器。恢复数据库的外部访问规则为空，Render 的两个服务会继续使用同地区内部连接。 [Render PostgreSQL 连接说明](https://render.com/docs/postgresql-creating-connecting)
+在私密终端中打开命令输出的 30 分钟一次性邀请链接，设置后台密码并绑定验证器。恢复数据库的外部访问规则为空，Render 服务会继续使用同地区内部连接。 [Render PostgreSQL 连接说明](https://render.com/docs/postgresql-creating-connecting)
+
+## 开通渠道运营
+
+外部代理访问代理站 `/`。内部渠道运营访问同站 `/manage/`。本地超级管理员可直接登录。为其他员工开通时，先通过总后台开通本地运营或审批员账号，然后将获授权账号的 `local:…` 标识逗号分隔填入代理服务的 `SPROUT_PARTNERS_STAFF_SUBJECTS`。运营角色可查看名单和预算，审批员可审核和管理。实盘使用与交易站一致的事件合约网络、数据库 schema 和推广拨款地址。
 
 ## 试用前验证
 

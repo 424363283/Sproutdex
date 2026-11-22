@@ -272,7 +272,7 @@ func TestEventOrderConcurrencyAndReplay(t *testing.T) {
 		t.Fatalf("account %+v, %v", account, err)
 	}
 	admin, err := s.Admin(ctx)
-	if err != nil || admin.Reserve != "99745" || admin.Reserved != "255" {
+	if err != nil || admin.Reserve != "99754.6" || admin.Reserved != "245.4" {
 		t.Fatalf("reserve %+v, %v", admin, err)
 	}
 	_, err = s.Transfer(ctx, 1, "transfer-back", "to_funding", "701")
@@ -404,7 +404,7 @@ func TestCommodityEventsCanBePausedWithoutInterruptingSettlement(t *testing.T) {
 	for _, symbol := range []string{"GOLD", "SILVER", "CL"} {
 		settings.MaxOpenBySymbol[symbol] = 5
 		settings.Markets = append(settings.Markets, Market{Symbol: symbol, Seconds: 60, Enabled: true, MaxOpen: 2,
-			ProfitBps: 8500, MinAmount: "3", MaxAmount: "100"})
+			ProfitBps: 8200, MinAmount: "3", MaxAmount: "100"})
 	}
 	audit := func(context.Context, *sql.Tx, int64) error { return nil }
 	published, err := s.Publish(ctx, state.Revision, settings, audit)
@@ -464,7 +464,7 @@ func TestEventOrderLocksTheSelectedDirectionRate(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := range settings.Markets {
-		settings.Markets[i].UpProfitBps = 8350
+		settings.Markets[i].UpProfitBps = 8200
 		settings.Markets[i].DownProfitBps = 8000
 	}
 	next, err := s.Publish(ctx, settings.Revision, settings.Rules, func(context.Context, *sql.Tx, int64) error { return nil })
@@ -479,11 +479,11 @@ func TestEventOrderLocksTheSelectedDirectionRate(t *testing.T) {
 		}
 	}
 	page, err := s.Orders(ctx, 1, 0, "", "open")
-	if err != nil || len(page.Items) != 2 || page.Items[0].ProfitBps != 8000 || page.Items[1].ProfitBps != 8350 {
+	if err != nil || len(page.Items) != 2 || page.Items[0].ProfitBps != 8000 || page.Items[1].ProfitBps != 8200 {
 		t.Fatalf("direction rates %+v, %v", page, err)
 	}
 	state, err := s.Admin(ctx)
-	if err != nil || state.Reserved != "163.5" {
+	if err != nil || state.Reserved != "162" {
 		t.Fatalf("reserves %+v, %v", state, err)
 	}
 	assertReconciled(t, db)
@@ -494,8 +494,8 @@ func TestEventSettlementAfterRuleChangeAndOutage(t *testing.T) {
 		name, close, direction, result, payout, event, reserve string
 		splitFeed                                              bool
 	}{
-		{"up wins", "60001", "up", "win", "185", "185", "99915", false},
-		{"down wins", "59999", "down", "win", "185", "185", "99915", false},
+		{"up wins", "60001", "up", "win", "181.8", "181.8", "99918.2", false},
+		{"down wins", "59999", "down", "win", "181.8", "181.8", "99918.2", false},
 		{"intraperiod rise but expiry loss", "59999", "up", "loss", "0", "0", "100100", false},
 		{"identical prices", "60000.0000", "up", "tie", "100", "100", "100000", false},
 		{"connection changed at expiry", "60001", "up", "void", "100", "100", "100000", true},
@@ -575,7 +575,7 @@ func TestEventSettlementAfterRuleChangeAndOutage(t *testing.T) {
 				t.Fatalf("history %+v, %v", history, err)
 			}
 			got := history.Items[0]
-			if got.Revision != 1 || got.ProfitBps != 8500 || got.Outcome != scenario.result || got.Payout == nil || *got.Payout != scenario.payout {
+			if got.Revision != 1 || got.ProfitBps != 8180 || got.Outcome != scenario.result || got.Payout == nil || *got.Payout != scenario.payout {
 				t.Fatalf("incorrect verdict %+v", got)
 			}
 			if scenario.splitFeed {

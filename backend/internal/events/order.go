@@ -127,7 +127,10 @@ func fillOrder(ctx context.Context, tx *sql.Tx, user, stake, revision, sample in
 	if err := post(ctx, tx, journal, userAccount(user, "event"), userAccount(user, "frozen"), stake, "event_insufficient_balance"); err != nil {
 		return 0, err
 	}
-	return order, post(ctx, tx, journal, "reserve", "reserved", maxProfit, "event_insufficient_reserve")
+	if err := post(ctx, tx, journal, "reserve", "reserved", maxProfit, "event_insufficient_reserve"); err != nil {
+		return 0, err
+	}
+	return order, reservePartnerOrder(ctx, tx, journal, order, user, maxProfit, accepted, expiry)
 }
 
 type Order struct {
@@ -225,7 +228,9 @@ func (s *Service) Ledger(ctx context.Context, user, before int64) (Page[LedgerEn
 	rows, err := s.db.QueryContext(ctx, `WITH journals AS (SELECT id, kind, order_id, created_at
 		FROM event_journals WHERE user_id=$1 AND ($2::bigint=0 OR id<$2) ORDER BY id DESC LIMIT $3)
 		SELECT j.id::text, j.kind, coalesce(j.order_id::text,''), j.created_at, p.debit, p.credit, p.amount
-		FROM journals j JOIN event_postings p ON p.journal_id=j.id ORDER BY j.id DESC, p.id`,
+		FROM journals j JOIN event_postings p ON p.journal_id=j.id
+		WHERE NOT (p.debit IN ('partner_budget','partner_locked') AND p.credit IN ('partner_budget','partner_locked'))
+		ORDER BY j.id DESC, p.id`,
 		user, before, pageSize+1)
 	if err != nil {
 		return page, err
@@ -338,7 +343,10 @@ func (s *Service) settleOne(ctx context.Context) (bool, error) {
 		_, err = tx.ExecContext(ctx, `UPDATE event_orders SET outcome=$2,payout=$3,close_sample=nullif($4::bigint,0),
 			next_sample=nullif($5::bigint,0),reason=$6,settled_at=clock_timestamp() WHERE id=$1`,
 			id, verdict, payout, closeID, nextID, reason)
-		if err != nil || verdict != "win" {
+		if err != nil {
+			return err
+		}
+		if err := settlePartnerOrder(ctx, tx, id, journal, verdict == "win"); err != nil || verdict != "win" {
 			return err
 		}
 		return applyRisk(ctx, tx, user)

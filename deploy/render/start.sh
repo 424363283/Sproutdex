@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-: "${SPROUT_RENDER_ROLE:?Set SPROUT_RENDER_ROLE to trade or admin}"
+: "${SPROUT_RENDER_ROLE:?Set SPROUT_RENDER_ROLE to trade, admin or partners}"
 : "${RENDER_EXTERNAL_URL:?Set RENDER_EXTERNAL_URL to the HTTPS origin for this service}"
 : "${SPROUT_OPS_DATABASE_URL:?Set SPROUT_OPS_DATABASE_URL}"
 : "${SPROUT_OPS_INTERNAL_TOKEN:?Set SPROUT_OPS_INTERNAL_TOKEN}"
@@ -55,8 +55,15 @@ case "$SPROUT_RENDER_ROLE" in
     export SPROUT_OPS_ADMIN_ORIGIN="$RENDER_EXTERNAL_URL"
     start ops
     ;;
+  partners)
+    : "${SPROUT_PARTNERS_TRADE_ORIGIN:?Set SPROUT_PARTNERS_TRADE_ORIGIN to the trading site HTTPS origin}"
+    export SPROUT_OPS_TRADE_ORIGIN="$SPROUT_PARTNERS_TRADE_ORIGIN"
+    export SPROUT_OPS_ADMIN_ORIGIN=https://admin.invalid
+    export SPROUT_PARTNERS_ORIGIN="$RENDER_EXTERNAL_URL"
+    start ops
+    ;;
   *)
-    echo 'SPROUT_RENDER_ROLE must be trade or admin' >&2
+    echo 'SPROUT_RENDER_ROLE must be trade, admin or partners' >&2
     exit 1
     ;;
 esac
